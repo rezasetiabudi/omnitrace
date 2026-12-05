@@ -8,8 +8,10 @@ Everything goes through the real services, never raw INSERTs into serial or
 stock tables, so the data is what the system would produce itself.
 """
 
+import uuid
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.errors import DomainError
@@ -32,6 +34,15 @@ SKU_2 = "NUTRI-002"
 JAKARTA = (-6.2088, 106.8456, "JKT")
 SURABAYA = (-7.2575, 112.7521, "SBY")
 BANDUNG = (-6.9175, 107.6191, None)
+
+
+def _uid(name: str) -> str:
+    """UUID-shaped key, the same format the UI generates for new orders and POS sync.
+
+    uuid5 (not uuid4) keeps the seed deterministic: the same name always gives
+    the same id.
+    """
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"omnitrace-seed/{name}"))
 
 
 def seed_scenarios(db: Session, ids: dict) -> dict:
@@ -64,7 +75,7 @@ def _add_stock(db: Session, loc: dict, now: datetime) -> dict:
         Inventory(sku=SKU_2, location_id=loc["gerai_sudirman"], on_hand=8, min_stock=10),
     ])
     db.add(PosTransaction(
-        client_txn_id="seed-history-sudirman-nutri2", outlet_id=loc["gerai_sudirman"],
+        client_txn_id=_uid("history-sudirman-nutri2"), outlet_id=loc["gerai_sudirman"],
         items=[{"sku": SKU_2, "qty": 14}], occurred_at=now - timedelta(days=3),
     ))
 
@@ -88,7 +99,7 @@ def _add_stock(db: Session, loc: dict, now: datetime) -> dict:
 def _seed_orders(db: Session, loc: dict) -> None:
     """One order per lifecycle status, so every filter and button has data."""
     def make(key: str, channel: str, items: list[ItemRequest]) -> Order:
-        order, _ = stock_service.create_order(db, f"seed-order-{key}", channel, items)
+        order, _ = stock_service.create_order(db, _uid(f"order-{key}"), channel, items)
         return order
 
     def advance(order: Order, *path: str) -> None:
@@ -245,7 +256,7 @@ def _seed_pos(db: Session, loc: dict, now: datetime) -> dict:
     serial_sale = signing.sign("B2026002-P001-C002-U0007")  # still DISTRIBUTED: a clean serial sale
 
     def txn(key: str, hours_ago: int, *items: PosItem) -> PosTxn:
-        return PosTxn(f"seed-pos-{key}", now - timedelta(hours=hours_ago), list(items))
+        return PosTxn(_uid(f"pos-{key}"), now - timedelta(hours=hours_ago), list(items))
 
     plain = txn("plain", 6, PosItem(SKU, 2), PosItem(SKU_2, 1))
     batch = [
@@ -257,6 +268,13 @@ def _seed_pos(db: Session, loc: dict, now: datetime) -> dict:
     results = pos_service.sync_batch(db, outlet, batch)
     # The device retries the same transaction after a network drop: DUPLICATE, stock unchanged.
     results += pos_service.sync_batch(db, outlet, [plain])
+
+    # One conflict is already reviewed, so both the "needs review" and "reviewed"
+    # states can be seen in the POS list.
+    resold = db.scalars(
+        select(PosTransaction).where(PosTransaction.client_txn_id == _uid("pos-serial-resold"))
+    ).one()
+    pos_service.resolve_transaction(db, resold.id, "Kasir salah scan, barang sudah dicek manual")
     return {"statuses": [r["status"] for r in results]}
 
 
@@ -267,9 +285,9 @@ def _seed_split_brain(db: Session, loc: dict, now: datetime) -> None:
     NEEDS_COMPENSATION and the outlet stock lands on 0, never negative.
     """
     outlet = loc["gerai_pondok_indah"]
-    stock_service.create_order(db, "seed-split-unpaid", "D2C", [ItemRequest(SKU, outlet, 1)])
-    paid, _ = stock_service.create_order(db, "seed-split-paid", "MARKETPLACE", [ItemRequest(SKU, outlet, 1)])
+    stock_service.create_order(db, _uid("split-unpaid"), "D2C", [ItemRequest(SKU, outlet, 1)])
+    paid, _ = stock_service.create_order(db, _uid("split-paid"), "MARKETPLACE", [ItemRequest(SKU, outlet, 1)])
     stock_service.transition_order(db, paid.id, "PAID")
 
-    sale = PosTxn("seed-pos-split-brain", now - timedelta(minutes=20), [PosItem(SKU, 2)])
+    sale = PosTxn(_uid("pos-split-brain"), now - timedelta(minutes=20), [PosItem(SKU, 2)])
     pos_service.sync_batch(db, outlet, [sale])

@@ -23,6 +23,11 @@ const columns: Column[] = [
 const lookupId = ref("");
 const summary = ref<Record<string, unknown> | null>(null);
 const lookupError = ref("");
+// Accounts only exist through their claims, so IDs are picked from the table below.
+async function checkAccount(accountId: string): Promise<void> {
+    lookupId.value = accountId;
+    await lookup();
+}
 async function lookup(): Promise<void> {
     lookupError.value = "";
     summary.value = null;
@@ -59,11 +64,23 @@ async function submitClaim(): Promise<void> {
         <section class="card space-y-3 p-5">
             <h2 class="section-title">Cek poin akun</h2>
             <div class="flex items-end gap-3">
-                <div class="w-64"><FormControl v-model="lookupId" label="ID akun" /></div>
+                <div class="w-64"><FormControl v-model="lookupId" label="ID akun" placeholder="mis. pembeli-001" /></div>
                 <Button label="Cek" :disabled="!lookupId" @click="lookup" />
             </div>
             <p v-if="lookupError" class="text-p-sm text-ink-red-4">{{ lookupError }}</p>
-            <pre v-if="summary" class="overflow-x-auto rounded bg-surface-gray-2 p-3 text-p-sm">{{ JSON.stringify(summary, null, 2) }}</pre>
+            <p v-if="!summary && !lookupError" class="text-p-sm text-ink-gray-5">
+                Belum tahu ID akunnya? Klik salah satu ID pada kolom Akun di tabel di bawah.
+            </p>
+            <div v-if="summary" class="text-p-sm">
+                <p>
+                    <b>{{ summary.account_id }}</b>: <b>{{ summary.points }}</b> poin dari
+                    <b>{{ summary.claims }}</b> klaim
+                </p>
+                <p v-if="summary.claims === 0" class="mt-1 text-ink-amber-4">
+                    Tidak ada klaim atas ID ini. Akun hanya tercatat setelah klaim pertamanya, jadi pastikan
+                    ejaan ID sama persis dengan yang ada di tabel klaim.
+                </p>
+            </div>
         </section>
 
         <div class="filter-bar">
@@ -72,6 +89,11 @@ async function submitClaim(): Promise<void> {
         </div>
         <DataTable :columns="columns" :rows="list.items.value" :row-key="(c: LoyaltyClaim) => c.id" :loading="list.loading.value">
             <template #cell-claimed_at="{ row }">{{ formatDateTime(row.claimed_at) }}</template>
+            <template #cell-account_id="{ row }">
+                <button class="underline underline-offset-2 hover:text-ink-gray-7" @click="checkAccount(row.account_id)">
+                    {{ row.account_id }}
+                </button>
+            </template>
         </DataTable>
         <PaginationBar v-model:offset="list.offset.value" :total="list.total.value" :limit="PAGE_SIZE" />
 

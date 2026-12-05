@@ -5,6 +5,7 @@ to run if the database already has data, so real data is not wiped by accident.
 """
 
 import sys
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
@@ -41,7 +42,7 @@ def seed(db) -> dict:
         if sold:
             # Sales history goes straight into the table (not via sync) so stock is not reduced.
             db.add(PosTransaction(
-                client_txn_id=f"seed-history-{key}", outlet_id=loc.id,
+                client_txn_id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"omnitrace-seed/history-{key}")), outlet_id=loc.id,
                 items=[{"sku": SKU, "qty": sold}],
                 occurred_at=now - timedelta(days=3),
             ))
