@@ -13,6 +13,7 @@ from app import models  # noqa: F401
 from app.db import Base, SessionLocal, engine
 from app.models import Distributor, Inventory, Location, PosTransaction
 from app.serial import service as serial_service
+from scripts.seed_scenarios import seed_scenarios
 
 SKU = "NUTRI-001"
 BATCH_ID = "B2026001"
@@ -66,7 +67,9 @@ def main() -> None:
         if db.scalars(select(Location.id).limit(1)).first() is not None:
             sys.exit("Database sudah berisi data. Jalankan dengan --reset untuk menimpa.")
         ids = seed(db)
+        scenarios = seed_scenarios(db, ids)
     print("Seed selesai:", ids)
+    print("Data skenario:", scenarios)
 
 
 if __name__ == "__main__":
