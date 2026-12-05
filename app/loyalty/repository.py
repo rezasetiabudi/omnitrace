@@ -5,6 +5,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.models import LoyaltyClaim
+from app.query_utils import PageParams, paginate
 
 
 def get_claim_by_serial(db: Session, serial_code: str) -> LoyaltyClaim | None:
@@ -36,3 +37,13 @@ def account_summary(db: Session, account_id: str) -> tuple[int, int]:
     ).where(LoyaltyClaim.account_id == account_id)
     points, claims = db.execute(stmt).one()
     return int(points), int(claims)
+
+
+def search_claims(db: Session, page: PageParams, account_id: str | None, serial_code: str | None):
+    stmt = select(LoyaltyClaim)
+    if account_id:
+        stmt = stmt.where(LoyaltyClaim.account_id == account_id)
+    if serial_code:
+        stmt = stmt.where(LoyaltyClaim.serial_code == serial_code)
+    stmt = stmt.order_by(LoyaltyClaim.claimed_at.desc(), LoyaltyClaim.id.desc())
+    return paginate(db, stmt, page, scalars=True)

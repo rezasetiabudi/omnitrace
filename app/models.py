@@ -49,6 +49,7 @@ ORDER_STATUSES = (
 
 class Batch(Base):
     __tablename__ = "batches"
+    __table_args__ = (Index("ix_batches_sku", "sku"),)
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
     sku: Mapped[str] = mapped_column(String(40))
@@ -81,6 +82,9 @@ class SerialUnit(Base):
     __table_args__ = (
         enum_check("level", SERIAL_LEVELS),
         enum_check("status", SERIAL_STATUSES),
+        Index("ix_serial_batch_status", "batch_id", "status"),
+        Index("ix_serial_distributor", "allocated_distributor_id"),
+        Index("ix_serial_updated", "updated_at", "code"),
     )
 
     code: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -104,6 +108,8 @@ class ScanEvent(Base):
         enum_check("source", SCAN_SOURCES),
         enum_check("result", SCAN_RESULTS),
         Index("ix_scan_serial_time", "serial_code", "scanned_at"),
+        Index("ix_scan_result_time", "result", "scanned_at"),
+        Index("ix_scan_time", "scanned_at", "id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -126,6 +132,7 @@ class Inventory(Base):
     __tablename__ = "inventory"
     __table_args__ = (
         UniqueConstraint("sku", "location_id", name="uq_inventory_sku_loc"),
+        Index("ix_inventory_location", "location_id"),
         CheckConstraint(
             "on_hand >= 0 AND reserved >= 0 AND quarantine >= 0",
             name="ck_inventory_non_negative",
@@ -150,6 +157,8 @@ class Order(Base):
     __table_args__ = (
         enum_check("channel", ORDER_CHANNELS),
         enum_check("status", ORDER_STATUSES),
+        Index("ix_orders_status_created", "status", "created_at"),
+        Index("ix_orders_created", "created_at", "id"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -168,7 +177,10 @@ class Order(Base):
 
 class OrderItem(Base):
     __tablename__ = "order_items"
-    __table_args__ = (CheckConstraint("qty > 0", name="ck_order_item_qty"),)
+    __table_args__ = (
+        CheckConstraint("qty > 0", name="ck_order_item_qty"),
+        Index("ix_order_items_sku", "sku"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     order_id: Mapped[int] = mapped_column(
@@ -181,6 +193,10 @@ class OrderItem(Base):
 
 class PosTransaction(Base):
     __tablename__ = "pos_transactions"
+    __table_args__ = (
+        Index("ix_pos_outlet_occurred", "outlet_id", "occurred_at"),
+        Index("ix_pos_occurred", "occurred_at", "id"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     # UNIQUE = sync idempotency key: resending a batch never duplicates.

@@ -2,12 +2,15 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app import models  # noqa: F401  (registers tables on Base.metadata)
+from app.catalog.router import router as catalog_router
 from app.command_center.router import router as command_center_router
+from app.config import CORS_ORIGINS
 from app.db import Base, engine, get_db
 from app.errors import DomainError
 from app.loyalty.router import router as loyalty_router
@@ -30,7 +33,15 @@ app = FastAPI(
 )
 
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Idempotency-Key"],
+)
+
 app.include_router(stock_router)
+app.include_router(catalog_router)
 app.include_router(serial_router)
 app.include_router(pos_router)
 app.include_router(command_center_router)

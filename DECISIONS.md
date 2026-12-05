@@ -174,6 +174,21 @@ Format tiap entri:
 - Hasil: 15 dari 15 mutasi tertangkap setelah perbaikan.
 - Belum tercakup (jujur): Kasus 3 (atribusi leads-to-purchase Indomaret) hanya akan dijawab di PRODUCT_DEFENSE.md sebagai desain, tidak ada kode; endpoint admin tanpa autentikasi; rasio scan-vs-jual per kasir hanya desain.
 
+## D-21: Endpoint list read-only untuk UI (Vue 3 + frappe-ui) dan CORS
+- Tanggal/jam: 2026-12-05
+- Modul: catalog, stock, serial, pos, loyalty, main
+- Masalah: Hampir semua endpoint by-id atau aksi; UI butuh list view, halaman traceability, dan data dropdown.
+- Keputusan (konvensi): `limit` (default 20, 1-100) dan `offset` (>= 0); `limit` di atas 100 atau `offset` negatif = 422. Respons `Page[T]` (`app/schemas_common.py`) berisi `items, total, limit, offset`. `total` dihitung dari statement yang SAMA dengan filter yang sama (`app/query_utils.paginate`, ORDER BY dibuang), jadi tidak bisa berbeda dari baris yang ditampilkan. Filter enum memakai `Enum` yang dibangun dari konstanta di `models.py` (`app/enums.py`), jadi satu sumber kebenaran dan nilai tidak valid otomatis 422. Layer tetap router -> service -> repository; semua endpoint hanya SELECT, tanpa efek samping (dibuktikan test snapshot tabel).
+- Urutan deterministik: terbaru dulu dengan tie-breaker unik (`orders/pos/scan-events/batches/loyalty`: waktu desc + id desc; `serials`: updated_at desc + code). Pengecualian: `/inventory` tidak punya timestamp, jadi diurut `sku, location_id, id`. Hasil baris seri di Postgres kebetulan sering terlihat benar tanpa tie-breaker, jadi test memeriksa SQL-nya (`ORDER BY ... id`), bukan hanya hasilnya.
+- Definisi `available`: `on_hand - reserved - quarantine`, ekspresi yang SAMA (`stock.repository.AVAILABLE`) dengan guard reservasi dan command center. `low_stock=true` berarti `available < min_stock`; `false` berarti `>=`. Ada test bahwa hasil `/inventory?low_stock=true` identik dengan alert `BELOW_MIN_STOCK` di command center.
+- Bentuk data: `/orders` menyertakan `item_count` dan `total_qty` lewat satu subquery GROUP BY (tanpa N+1, tanpa memuat detail item); `/batches` menyertakan `serial_counts` level UNIT dari satu GROUP BY per halaman dan SEMUA status selalu ada (nol diisi) supaya UI tidak perlu cek key hilang; `/serials/{code}` mengembalikan `ancestors` (root dulu, parent langsung terakhir, recursive CTE satu query), `children` (anak langsung saja, dibatasi 100, `children_count` selalu jumlah asli; sisanya lewat `/serials?parent_code=`), dan 20 `recent_scans`. Filter `code_prefix` memakai `autoescape` sehingga `%` dan `_` yang diketik user bukan wildcard. `/skus` = gabungan distinct `inventory` dan `batches`.
+- Waktu: field waktu baru dikembalikan sebagai datetime ISO (`...Z`); `OrderOut.expires_at` di endpoint lama tetap string `isoformat()` (tidak diubah, "jangan ubah perilaku yang sudah ada"). Filter waktu inklusif di kedua ujung; nilai tanpa zona waktu dibaca sebagai UTC, bukan zona server database (ada test dengan sesi Postgres Asia/Jakarta).
+- Keputusan `/anomalies`: TIDAK diubah. Endpoint itu mengembalikan list polos dan dipakai `scripts/demo.py` (`.json()[:3]`), test lama, dan command center. Membungkusnya dengan `Page` akan merusak kontrak itu. UI cukup memakai `GET /scan-events?result=SUSPICIOUS`, yang berpagination dan punya filter lebih lengkap. Ada test yang mengunci bentuk list lama.
+- Index baru (skema pakai `create_all`, lihat D-02): `orders(status, created_at)`, `orders(created_at, id)`, `order_items(sku)`, `serial_units(batch_id, status)`, `serial_units(allocated_distributor_id)`, `serial_units(updated_at, code)`, `scan_events(result, scanned_at)`, `scan_events(scanned_at, id)`, `pos_transactions(outlet_id, occurred_at)`, `pos_transactions(occurred_at, id)`, `inventory(location_id)`, `batches(sku)`. Sudah ada: `scan_events(serial_code, scanned_at)`, `serial_units(parent_code)`, `loyalty_claims(account_id)`, `loyalty_claims(serial_code)` UNIQUE, `inventory(sku, location_id)` UNIQUE.
+- CORS: `CORSMiddleware` dengan origin dari `CORS_ORIGINS` (dipisah koma, default `http://localhost:5173`). Wildcard `*` ditolak saat start (error jelas), method dibatasi GET/POST/OPTIONS, header dibatasi `Content-Type` dan `Idempotency-Key`, tanpa credentials.
+- Trade-off / risiko: (1) `create_all` tidak menambah index ke tabel yang sudah ada; database lama harus di-reset (demo melakukannya otomatis) atau index dibuat manual. (2) Offset pagination menjadi lambat di halaman sangat dalam dan bisa menggeser baris kalau data baru masuk saat user paging; untuk tabel besar (`scan_events`) perlu keyset pagination. (3) `total` memakai COUNT penuh setiap request; murah di prototipe, mahal di jutaan baris. (4) Endpoint list belum punya autentikasi (sama seperti endpoint lain, lihat Ditunda).
+- Dampak ke metrik bisnis: UI operasional (daftar order, stok rendah, antrean kompensasi, jejak serial) tanpa menyentuh logika bisnis yang sudah teruji.
+
 ## Ditunda (ide bagus tapi di luar scope assignment)
 - Alembic migration untuk perubahan skema di production.
 - Idempotency key: simpan hash body dan tolak jika key sama tapi isi beda.
@@ -191,3 +206,5 @@ Format tiap entri:
 - Rasio scan-vs-jual per kasir/outlet untuk mendeteksi kasir nakal.
 - Autentikasi untuk endpoint admin dan operator (/admin/*, /scan, /pos/sync).
 - Verifikasi kepemilikan lewat struk/OTP pada klaim loyalty.
+- Keyset pagination untuk `scan_events` dan `pos_transactions` kalau datanya besar.
+- Agregat `total` yang di-cache atau diperkirakan untuk tabel besar.

@@ -8,11 +8,12 @@ in a single step, with no gap between read and write.
 
 from datetime import datetime
 
-from sqlalchemy import case, select, text, update
+from sqlalchemy import case, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.models import Inventory, Order, OrderItem
+from app.models import Inventory, Location, Order, OrderItem
+from app.query_utils import PageParams, paginate
 
 AVAILABLE = Inventory.on_hand - Inventory.reserved - Inventory.quarantine
 NO_SYNC = {"synchronize_session": False}
@@ -199,3 +200,92 @@ def find_reserving_orders(db: Session, sku: str, location_id: int) -> list[Order
 
 def list_orders_by_status(db: Session, status: str) -> list[Order]:
     return list(db.scalars(select(Order).where(Order.status == status).order_by(Order.id)))
+
+
+def search_inventory(
+    db: Session,
+    page: PageParams,
+    sku: str | None,
+    location_id: int | None,
+    region_code: str | None,
+    low_stock: bool | None,
+):
+    # AVAILABLE is the same expression the reservation guard and the command
+    # center use, so "low stock" cannot drift from what can actually be sold.
+    stmt = (
+        select(
+            Inventory.id.label("id"),
+            Inventory.sku.label("sku"),
+            Inventory.on_hand.label("on_hand"),
+            Inventory.reserved.label("reserved"),
+            Inventory.quarantine.label("quarantine"),
+            AVAILABLE.label("available"),
+            Inventory.min_stock.label("min_stock"),
+            Location.id.label("location_id"),
+            Location.name.label("location_name"),
+            Location.type.label("location_type"),
+            Location.region_code.label("location_region_code"),
+        )
+        .join(Location, Location.id == Inventory.location_id)
+    )
+    if sku:
+        stmt = stmt.where(Inventory.sku == sku)
+    if location_id is not None:
+        stmt = stmt.where(Inventory.location_id == location_id)
+    if region_code:
+        stmt = stmt.where(Location.region_code == region_code)
+    if low_stock is True:
+        stmt = stmt.where(AVAILABLE < Inventory.min_stock)
+    elif low_stock is False:
+        stmt = stmt.where(AVAILABLE >= Inventory.min_stock)
+    # No timestamp on stock rows: stable business order (sku, location), id as tie-breaker.
+    return paginate(db, stmt.order_by(Inventory.sku, Inventory.location_id, Inventory.id), page)
+
+
+def search_orders(
+    db: Session,
+    page: PageParams,
+    status: str | None,
+    channel: str | None,
+    created_from,
+    created_to,
+    sku: str | None,
+):
+    # One GROUP BY subquery for the per-order aggregates, joined once (no N+1).
+    agg = (
+        select(
+            OrderItem.order_id.label("order_id"),
+            func.count().label("item_count"),
+            func.sum(OrderItem.qty).label("total_qty"),
+        )
+        .group_by(OrderItem.order_id)
+        .subquery()
+    )
+    stmt = (
+        select(
+            Order.id.label("id"),
+            Order.channel.label("channel"),
+            Order.status.label("status"),
+            Order.created_at.label("created_at"),
+            Order.expires_at.label("expires_at"),
+            Order.note.label("note"),
+            func.coalesce(agg.c.item_count, 0).label("item_count"),
+            func.coalesce(agg.c.total_qty, 0).label("total_qty"),
+        )
+        .outerjoin(agg, agg.c.order_id == Order.id)
+    )
+    if status:
+        stmt = stmt.where(Order.status == status)
+    if channel:
+        stmt = stmt.where(Order.channel == channel)
+    if created_from is not None:
+        stmt = stmt.where(Order.created_at >= created_from)
+    if created_to is not None:
+        stmt = stmt.where(Order.created_at <= created_to)
+    if sku:
+        stmt = stmt.where(
+            select(OrderItem.id)
+            .where(OrderItem.order_id == Order.id, OrderItem.sku == sku)
+            .exists()
+        )
+    return paginate(db, stmt.order_by(Order.created_at.desc(), Order.id.desc()), page)

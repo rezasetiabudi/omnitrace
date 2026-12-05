@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 
 from app.errors import NotFound
+from app.query_utils import PageParams, as_utc, page_dict
 from app.pos import repository as repo
 from app.serial import service as serial_service
 from app.serial.service import ScanInput
@@ -90,3 +91,12 @@ def _process(db: Session, outlet, txn: PosTxn) -> dict:
 
 def _as_utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def list_transactions_page(
+    db: Session, page: PageParams, outlet_id, conflict_flag, occurred_from, occurred_to
+) -> dict:
+    rows, total = repo.search_transactions(
+        db, page, outlet_id, conflict_flag, as_utc(occurred_from), as_utc(occurred_to)
+    )
+    return page_dict([dict(r._mapping) for r in rows], total, page)

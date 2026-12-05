@@ -20,6 +20,7 @@ from app.errors import (
 from app.loyalty import config as cfg
 from app.loyalty import repository as repo
 from app.models import LoyaltyClaim
+from app.query_utils import PageParams, page_dict
 from app.serial import anomaly, signing
 from app.serial import repository as serial_repo
 
@@ -110,3 +111,8 @@ def _commit_then_raise(db: Session, error: Exception) -> None:
 def account_points(db: Session, account_id: str) -> dict:
     points, claims = repo.account_summary(db, account_id)
     return {"account_id": account_id, "points": points, "claims": claims}
+
+
+def list_claims_page(db: Session, page: PageParams, account_id, serial_code) -> dict:
+    claims, total = repo.search_claims(db, page, account_id, serial_code)
+    return page_dict(claims, total, page)

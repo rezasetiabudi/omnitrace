@@ -1,10 +1,14 @@
 from datetime import datetime
 
+from typing import Any
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.query_utils import PageParams
+from app.schemas_common import Page, page_params
 from app.pos import service
 from app.pos.service import PosItem, PosTxn
 
@@ -46,3 +50,29 @@ def sync(body: SyncIn, db: Session = Depends(get_db)) -> dict:
         for t in body.transactions
     ]
     return {"results": service.sync_batch(db, body.outlet_id, txns)}
+
+
+class PosTransactionItem(BaseModel):
+    id: int
+    client_txn_id: str
+    outlet_id: int
+    outlet_name: str
+    items: list[dict[str, Any]]
+    occurred_at: datetime
+    synced_at: datetime
+    conflict_flag: bool
+    conflict_note: str | None
+
+
+@router.get("/pos/transactions", response_model=Page[PosTransactionItem])
+def list_transactions(
+    outlet_id: int | None = None,
+    conflict_flag: bool | None = None,
+    occurred_from: datetime | None = None,
+    occurred_to: datetime | None = None,
+    page: PageParams = Depends(page_params),
+    db: Session = Depends(get_db),
+) -> dict:
+    return service.list_transactions_page(
+        db, page, outlet_id, conflict_flag, occurred_from, occurred_to
+    )

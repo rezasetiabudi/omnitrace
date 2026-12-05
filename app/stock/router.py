@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, Response
@@ -5,7 +6,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.enums import OrderChannel, OrderStatus
 from app.errors import NotFound
+from app.query_utils import PageParams
+from app.schemas_common import Page, page_params
 from app.stock import repository, service
 from app.stock.service import ItemRequest
 
@@ -35,6 +39,35 @@ class OrderOut(BaseModel):
     status: str
     expires_at: str
     items: list[OrderItemOut]
+
+
+class LocationBrief(BaseModel):
+    id: int
+    name: str
+    type: str
+    region_code: str
+
+
+class InventoryItem(BaseModel):
+    id: int
+    sku: str
+    location: LocationBrief
+    on_hand: int
+    reserved: int
+    quarantine: int
+    available: int
+    min_stock: int
+
+
+class OrderListItem(BaseModel):
+    id: int
+    channel: str
+    status: str
+    created_at: datetime
+    expires_at: datetime
+    note: str | None
+    item_count: int
+    total_qty: int
 
 
 class QuarantineIn(BaseModel):
@@ -73,6 +106,36 @@ def get_stock(sku: str, db: Session = Depends(get_db)) -> dict:
             for r in rows
         ],
     }
+
+
+@router.get("/inventory", response_model=Page[InventoryItem])
+def list_inventory(
+    sku: str | None = None,
+    location_id: int | None = None,
+    region_code: str | None = None,
+    low_stock: bool | None = None,
+    page: PageParams = Depends(page_params),
+    db: Session = Depends(get_db),
+) -> dict:
+    return service.list_inventory_page(db, page, sku, location_id, region_code, low_stock)
+
+
+@router.get("/orders", response_model=Page[OrderListItem])
+def list_orders(
+    status: OrderStatus | None = None,
+    channel: OrderChannel | None = None,
+    created_from: datetime | None = None,
+    created_to: datetime | None = None,
+    sku: str | None = None,
+    page: PageParams = Depends(page_params),
+    db: Session = Depends(get_db),
+) -> dict:
+    return service.list_orders_page(
+        db, page,
+        status.value if status else None,
+        channel.value if channel else None,
+        created_from, created_to, sku,
+    )
 
 
 @router.post("/orders", response_model=OrderOut)

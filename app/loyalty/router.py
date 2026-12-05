@@ -1,8 +1,12 @@
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.query_utils import PageParams
+from app.schemas_common import Page, page_params
 from app.loyalty import service
 from app.loyalty.service import ClaimInput
 
@@ -34,3 +38,23 @@ def claim(body: ClaimIn, response: Response, db: Session = Depends(get_db)) -> d
 @router.get("/loyalty/accounts/{account_id}/points")
 def points(account_id: str, db: Session = Depends(get_db)) -> dict:
     return service.account_points(db, account_id)
+
+
+class ClaimItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    serial_code: str
+    account_id: str
+    points: int
+    claimed_at: datetime
+
+
+@router.get("/loyalty/claims", response_model=Page[ClaimItem])
+def list_claims(
+    account_id: str | None = None,
+    serial_code: str | None = None,
+    page: PageParams = Depends(page_params),
+    db: Session = Depends(get_db),
+) -> dict:
+    return service.list_claims_page(db, page, account_id, serial_code)

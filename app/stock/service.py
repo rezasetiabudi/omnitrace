@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.errors import InvalidTransition, NotFound, OrderExpired, OutOfStock
 from app.models import Inventory, Order
+from app.query_utils import PageParams, as_utc, page_dict
 from app.stock import repository as repo
 
 ORDER_TTL = timedelta(minutes=15)
@@ -195,3 +196,27 @@ def record_physical_sale(
 
 def orders_needing_compensation(db: Session) -> list[Order]:
     return repo.list_orders_by_status(db, "NEEDS_COMPENSATION")
+
+
+def list_inventory_page(db, page: PageParams, sku, location_id, region_code, low_stock) -> dict:
+    rows, total = repo.search_inventory(db, page, sku, location_id, region_code, low_stock)
+    items = [
+        {
+            "id": r.id, "sku": r.sku,
+            "location": {
+                "id": r.location_id, "name": r.location_name,
+                "type": r.location_type, "region_code": r.location_region_code,
+            },
+            "on_hand": r.on_hand, "reserved": r.reserved, "quarantine": r.quarantine,
+            "available": r.available, "min_stock": r.min_stock,
+        }
+        for r in rows
+    ]
+    return page_dict(items, total, page)
+
+
+def list_orders_page(db, page: PageParams, status, channel, created_from, created_to, sku) -> dict:
+    rows, total = repo.search_orders(
+        db, page, status, channel, as_utc(created_from), as_utc(created_to), sku
+    )
+    return page_dict([dict(r._mapping) for r in rows], total, page)

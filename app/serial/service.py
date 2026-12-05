@@ -15,6 +15,7 @@ from app.errors import (
     NotFound,
 )
 from app.models import Batch, SerialUnit
+from app.query_utils import PageParams, as_utc, page_dict
 from app.serial import anomaly
 from app.serial import repository as repo
 from app.serial import signing
@@ -235,3 +236,53 @@ def _log(db: Session, scan: ScanInput, code: str, result: str, reason: str) -> N
         result=result,
         reason=reason,
     )
+
+
+CHILDREN_LIMIT = 100  # a carton can hold hundreds of units; page them via GET /serials?parent_code=
+RECENT_SCANS = 20
+
+
+def list_batches_page(db: Session, page: PageParams, sku: str | None) -> dict:
+    batches, total = repo.search_batches(db, page, sku)
+    counts = repo.unit_status_counts(db, [b.id for b in batches])
+    items = []
+    for b in batches:
+        # Every status is always present (zero-filled) so the UI never checks for missing keys.
+        serial_counts = {st: counts.get(b.id, {}).get(st, 0) for st in SERIAL_TRANSITIONS}
+        items.append({
+            "id": b.id, "sku": b.sku, "produced_at": b.produced_at,
+            "mfg_location": b.mfg_location, "serial_counts": serial_counts,
+        })
+    return page_dict(items, total, page)
+
+
+def list_serials_page(db: Session, page: PageParams, **filters) -> dict:
+    units, total = repo.search_serials(db, page, **filters)
+    return page_dict(units, total, page)
+
+
+def list_scan_events_page(db: Session, page: PageParams, scanned_from, scanned_to, **filters) -> dict:
+    events, total = repo.search_scan_events(
+        db, page, scanned_from=as_utc(scanned_from), scanned_to=as_utc(scanned_to), **filters
+    )
+    return page_dict(events, total, page)
+
+
+def get_serial_detail(db: Session, code: str) -> dict:
+    unit = repo.get_serial(db, code)
+    if unit is None:
+        raise NotFound(f"Serial {code} tidak ditemukan")
+    children, children_count = repo.direct_children(db, code, CHILDREN_LIMIT)
+    distributor = (
+        repo.get_distributor(db, unit.allocated_distributor_id)
+        if unit.allocated_distributor_id is not None
+        else None
+    )
+    return {
+        "unit": unit,
+        "distributor": distributor,
+        "ancestors": repo.ancestors_root_first(db, code),
+        "children": children,
+        "children_count": children_count,
+        "recent_scans": repo.recent_scan_events(db, code, RECENT_SCANS),
+    }
