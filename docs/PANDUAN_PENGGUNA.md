@@ -563,6 +563,20 @@ Label berubah menjadi **Sudah ditinjau** dan transaksi keluar dari antrean. Guna
 
 Status `DUPLICATE` mencegah pengurangan stok ganda ketika perangkat kasir mengirim data yang sama lebih dari sekali akibat koneksi yang tidak stabil.
 
+#### Kasir Offline
+
+Menu **Kasir Offline** meniru perangkat kasir yang tetap bisa menjual saat jaringan terputus.
+
+1. Pilih **Gerai**, **SKU**, dan **Qty**. Isi **QR serial** apabila hologram dipindai (Qty terkunci pada 1). Klik **Tambah**.
+2. Klik **Simulasi offline**. Status berubah menjadi **Offline** dan tidak ada data yang dikirim.
+3. Klik **Bayar dan catat**. Transaksi muncul di **Antrean di perangkat** dengan status **Menunggu kirim**. Data tetap ada walaupun halaman dimuat ulang.
+4. Klik **Kembali online**. Antrean dikirim otomatis. Status berubah menjadi **Terkirim**, atau **Konflik stok** apabila kasir menjual barang yang sudah dipesan pembeli online (lihat menu POS).
+5. Untuk melihat perlindungan duplikasi: centang **Buang respons berikutnya**, lalu kirim. Server menerima transaksi, tetapi jawabannya hilang, sehingga transaksi tetap **Menunggu kirim**. Kirim lagi: server menjawab `DUPLICATE`, status menjadi **Terkirim**, dan stok hanya berkurang sekali.
+
+#### Buffer stok online
+
+Pada menu **Stok**, tombol **Buffer** menetapkan jumlah unit yang tidak boleh diambil order online. Kasir tetap dapat menjual unit tersebut. Buffer mengurangi kemungkinan unit terakhir diperebutkan oleh kasir dan pembeli online.
+
 #### Simulasi sinkronisasi
 
 Tombol **Simulasi sync** meniru pengiriman satu transaksi dari perangkat kasir.
@@ -725,7 +739,7 @@ Pesan kesalahan ditampilkan sebagai notifikasi merah di pojok layar.
 | **Belum ada login dan pembatasan hak akses** | Setiap pihak yang dapat membuka alamat sistem dapat mengubah data. Gunakan hanya pada jaringan internal atau untuk demonstrasi. |
 | **Belum ada gambar QR** | Sistem menghasilkan kode berbentuk teks. Pencetakan stiker memerlukan konversi teks ke gambar QR dengan alat lain. |
 | **Belum ada pemindai kamera** | Kode dimasukkan secara manual. |
-| **Belum ada aplikasi kasir** | Menu POS hanya menerima dan menampilkan transaksi. Perangkat kasir yang menyimpan transaksi saat offline belum dibangun. **Simulasi sync** hanya meniru pengiriman dari perangkat tersebut. |
+| **Kasir offline hanya simulator** | Menu **Kasir Offline** menyimpan transaksi di browser dan mengirimnya saat online, tetapi bukan aplikasi terpasang dan tidak punya service worker. |
 | **Belum ada pencatatan pembayaran** | Status "dibayar" ditandai secara manual oleh pengguna. |
 | **Pengembalian dana tidak otomatis** | Tombol **Refund & batalkan** hanya mengubah status. Pengembalian dana dilakukan di luar sistem. |
 | **Peninjau tidak tercatat** | Keputusan setujui atau tolak klaim yang ditahan belum mencatat siapa yang memutuskan, karena belum ada login. |

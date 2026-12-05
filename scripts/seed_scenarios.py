@@ -73,7 +73,8 @@ def _add_stock(db: Session, loc: dict, now: datetime) -> dict:
         Inventory(sku=SKU_2, location_id=loc["gudang_pusat"], on_hand=200, min_stock=50),
         Inventory(sku=SKU_2, location_id=loc["hub_sby"], on_hand=60, min_stock=30),
         # 8 on hand, 14 sold in 7 days -> DOI 4 days: LOW_DAYS_OF_INVENTORY and BELOW_MIN_STOCK.
-        Inventory(sku=SKU_2, location_id=loc["gerai_sudirman"], on_hand=8, min_stock=10),
+        # online_buffer=2: online orders may take at most 6 of the 8, two stay for walk-in buyers.
+        Inventory(sku=SKU_2, location_id=loc["gerai_sudirman"], on_hand=8, min_stock=10, online_buffer=2),
     ])
     db.add(PosTransaction(
         client_txn_id=_uid("history-sudirman-nutri2"), outlet_id=loc["gerai_sudirman"],

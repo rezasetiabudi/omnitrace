@@ -29,6 +29,11 @@ export const stockApi = {
     // counted_qty is the physical count (a target), so repeating it is harmless.
     adjustStock: (body: AdjustStockBody) =>
         http.post<{ previous_on_hand: number; on_hand: number }>("/admin/inventory/adjust", body),
+    // buffer_qty is a target value, so repeating the request is harmless.
+    setOnlineBuffer: (body: { sku: string; location_id: number; buffer_qty: number }) =>
+        http.post<{ previous_buffer: number; online_buffer: number; restored_order_ids: number[] }>(
+            "/admin/inventory/online-buffer", body,
+        ),
     releaseQuarantine: (body: QuarantineBody) =>
         http.post("/admin/release-quarantine", body),
 

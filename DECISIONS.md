@@ -246,6 +246,15 @@ Format tiap entri:
 - Hasil: 230 test lolos. Empat perusakan kode sengaja di salinan repo semuanya tertangkap.
 - Batas: radius hanya mencakup JKT dan SBY. Peninjau tidak tercatat (belum ada login). Skema berubah, jalankan `scripts/dev.sh reset`.
 
+## D-27: Simulator kasir offline dan safety buffer stok online
+- Tanggal/jam: 2026-12-05
+- Modul: `frontend` (KasirPage, useKasirSync, offlineQueue, InventoryPage), `app/stock/*`, `app/models.py` (`inventory.online_buffer`), `scripts/seed_scenarios.py`
+- Masalah: Pilar C meminta kasir tetap berjalan saat offline, tetapi yang ada baru kontrak sisi server. Konflik split-brain juga baru ditangani setelah terjadi, tanpa cara mengurangi peluangnya.
+- Keputusan: (1) Halaman `/kasir` menyimpan transaksi di IndexedDB lebih dulu, lalu mengirimnya terpisah. ID dibuat di perangkat (`crypto.randomUUID`) dan tidak berubah saat dikirim ulang, jadi idempotensi server (`client_txn_id` UNIQUE) menjadi satu-satunya perlindungan. Status server dipetakan: APPLIED dan DUPLICATE menjadi Terkirim, CONFLICT menjadi Konflik, FAILED tetap antre. Kegagalan jaringan tidak mengubah apa pun. (2) "Offline" disimulasikan dengan saklar, ditambah saklar "buang respons berikutnya" untuk memperagakan kasus terburuk: server menerima, jawaban hilang. (3) `online_buffer` mengurangi stok yang boleh diambil order online: `on_hand - reserved - quarantine - online_buffer >= qty`, tetap satu UPDATE atomik. Penjualan kasir tidak dibatasi buffer. Menurunkan buffer memicu pemulihan order D2C (D-25).
+- Alternatif ditolak: library antrean atau penyimpanan (dependency baru), dan mengunci kasir mengikuti buffer (kasir adalah fakta fisik, D-13).
+- Hasil: 237 test lolos (7 baru untuk buffer). Tiga perusakan kode sengaja di salinan repo tertangkap. Halaman kasir hanya diperiksa lewat `vue-tsc` dan build, belum lewat browser: frontend tidak punya test otomatis.
+- Batas: tanpa service worker, halaman tidak bisa dibuka dari nol tanpa jaringan. Tanda tangan QR tidak bisa diperiksa di perangkat (kunci HMAC ada di server), jadi QR palsu baru ketahuan saat sync (jadi CONFLICT). Buffer diisi manual. Skema berubah, jalankan `scripts/dev.sh reset`.
+
 ## Ditunda (ide bagus tapi di luar scope assignment)
 - Alembic migration untuk perubahan skema di production.
 - Idempotency key: simpan hash body dan tolak jika key sama tapi isi beda.
@@ -254,7 +263,8 @@ Format tiap entri:
 - Rotasi kunci signature (versi key di dalam QR).
 - Rate limit per perangkat/IP di `/verify` dan izin lintas wilayah resmi untuk distributor.
 - Re-alokasi otomatis order NEEDS_COMPENSATION dari lokasi lain / backorder.
-- Safety buffer: porsi stok per gerai yang tidak boleh dijual online.
+- Saran buffer otomatis dari laju jual dan tingkat konflik per gerai.
+- Service worker dan aplikasi kasir terpasang (PWA/desktop) supaya halaman kasir bisa dibuka dari nol tanpa jaringan.
 - Urutan pemrosesan sync berdasarkan `occurred_at`.
 - Tabel agregat penjualan harian untuk command center (menggantikan query langsung).
 - Rasio scan-vs-jual per kasir/outlet untuk mendeteksi kasir nakal.

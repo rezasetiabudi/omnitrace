@@ -67,8 +67,8 @@ Tanda tangan hanya mencegah kode karangan, bukan kode yang disalin. Deteksinya h
 **2. Tidak ada autentikasi.**
 Siapa pun bisa mengubah data, dan audit tidak mencatat siapa yang bertindak. Cukup untuk demo, tidak untuk produksi. *Perbaikan:* login, peran (gudang, kasir, admin), dan kolom "siapa" pada setiap audit.
 
-**3. Aplikasi kasir offline belum dibuat.**
-Yang ada kontrak sisi server (sync, idempotensi, konflik) dan tombol "Simulasi sync". Antrean transaksi di perangkat kasir tidak ada. *Perbaikan:* aplikasi kasir dengan penyimpanan lokal dan kirim ulang otomatis. Safety buffer stok online untuk mengurangi konflik.
+**3. Kasir offline hanya simulator di browser.**
+Antrean lokal dan kirim ulang otomatis ada (halaman Kasir Offline), tapi tanpa service worker dan bukan aplikasi terpasang. Safety buffer ada, tapi diisi manual. *Perbaikan:* service worker, aplikasi terpasang, dan saran buffer otomatis.
 
 **4. Kasus 3 (Indomaret) hanya desain.**
 Tidak ada kode untuk voucher, geofence, atau kelompok kontrol. *Perbaikan:* tabel kampanye dan rayon, voucher dengan batas geofence, laporan lift per rayon.

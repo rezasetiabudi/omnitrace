@@ -142,6 +142,7 @@ class Inventory(Base):
             "reserved + quarantine <= on_hand",
             name="ck_inventory_not_overcommitted",
         ),
+        CheckConstraint("online_buffer >= 0", name="ck_inventory_buffer_non_negative"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -151,6 +152,10 @@ class Inventory(Base):
     reserved: Mapped[int] = mapped_column(Integer, default=0)
     quarantine: Mapped[int] = mapped_column(Integer, default=0)
     min_stock: Mapped[int] = mapped_column(Integer, default=0)
+    # Units online orders may NOT take: kept on the shelf for walk-in customers,
+    # so an offline cashier selling the last unit is less likely to collide with
+    # an online order. Cashier sales ignore it.
+    online_buffer: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class Order(Base):

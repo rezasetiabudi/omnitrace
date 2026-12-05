@@ -30,6 +30,8 @@ export interface InventoryItem {
     quarantine: number;
     available: number;
     min_stock: number;
+    online_buffer: number;
+    sellable_online: number;
 }
 
 export interface StockBySku {

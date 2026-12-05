@@ -141,7 +141,7 @@ Ganti `HMAC_SECRET` kalau sistem dibuka ke luar mesin lokal. Nilai default hanya
 
 ## Batasan yang perlu diketahui
 
-Ini prototipe. Tidak ada login, QR bersifat statis, dan aplikasi kasir offline belum dibuat (yang ada kontrak di sisi server). Daftar lengkap dan rencana perbaikannya ada di [PRODUCT_DEFENSE.md](PRODUCT_DEFENSE.md) dan [ARCHITECTURE.md](ARCHITECTURE.md).
+Ini prototipe. Tidak ada login, QR bersifat statis, dan kasir offline hanya simulator di browser tanpa service worker. Daftar lengkap dan rencana perbaikannya ada di [PRODUCT_DEFENSE.md](PRODUCT_DEFENSE.md) dan [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Masalah yang sering muncul
 

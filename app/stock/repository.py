@@ -16,6 +16,8 @@ from app.models import Inventory, Location, Order, OrderItem, StockAdjustment
 from app.query_utils import PageParams, paginate
 
 AVAILABLE = Inventory.on_hand - Inventory.reserved - Inventory.quarantine
+# What an online order may take: ATP minus the shelf buffer.
+SELLABLE_ONLINE = AVAILABLE - Inventory.online_buffer
 NO_SYNC = {"synchronize_session": False}
 
 
@@ -46,7 +48,7 @@ def list_inventory(db: Session, sku: str) -> list[Inventory]:
 
 def try_reserve(db: Session, sku: str, location_id: int, qty: int) -> bool:
     return _update_inventory(
-        db, sku, location_id, AVAILABLE >= qty,
+        db, sku, location_id, SELLABLE_ONLINE >= qty,
         reserved=Inventory.reserved + qty,
     )
 
@@ -188,6 +190,14 @@ def set_on_hand(db: Session, inv: Inventory, counted: int) -> None:
     )
 
 
+def set_online_buffer(db: Session, inv: Inventory, buffer_qty: int) -> None:
+    """Set the shelf buffer to a target value. The caller holds the row lock."""
+    db.execute(
+        text("UPDATE inventory SET online_buffer = :n WHERE id = :id"),
+        {"n": buffer_qty, "id": inv.id},
+    )
+
+
 def add_adjustment(
     db: Session, sku: str, location_id: int, previous: int, new: int, reason: str
 ) -> None:
@@ -265,6 +275,7 @@ def search_inventory(
             Inventory.reserved.label("reserved"),
             Inventory.quarantine.label("quarantine"),
             AVAILABLE.label("available"),
+            Inventory.online_buffer.label("online_buffer"),
             Inventory.min_stock.label("min_stock"),
             Location.id.label("location_id"),
             Location.name.label("location_name"),

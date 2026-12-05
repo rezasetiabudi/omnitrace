@@ -59,6 +59,8 @@ class InventoryItem(BaseModel):
     quarantine: int
     available: int
     min_stock: int
+    online_buffer: int
+    sellable_online: int
 
 
 class OrderListItem(BaseModel):
@@ -201,6 +203,17 @@ class AdjustStockIn(BaseModel):
 @router.post("/admin/inventory/adjust")
 def adjust_stock(body: AdjustStockIn, db: Session = Depends(get_db)) -> dict:
     return service.adjust_stock(db, body.sku, body.location_id, body.counted_qty, body.reason.strip())
+
+
+class OnlineBufferIn(BaseModel):
+    sku: str
+    location_id: int
+    buffer_qty: int = Field(ge=0)
+
+
+@router.post("/admin/inventory/online-buffer")
+def set_online_buffer(body: OnlineBufferIn, db: Session = Depends(get_db)) -> dict:
+    return service.set_online_buffer(db, body.sku, body.location_id, body.buffer_qty)
 
 
 @router.post("/admin/quarantine")

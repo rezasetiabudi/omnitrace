@@ -247,6 +247,30 @@ def adjust_stock(
     return {"sku": sku, "location_id": location_id, "previous_on_hand": previous, "on_hand": counted}
 
 
+def set_online_buffer(
+    db: Session, sku: str, location_id: int, buffer_qty: int
+) -> dict:
+    """Set how many units online orders must leave on the shelf (target value, so retries are harmless).
+
+    Lowering the buffer frees stock, so lost D2C orders get another chance (D-25).
+    """
+    inv = repo.lock_inventory(db, sku, location_id)
+    if inv is None:
+        db.rollback()
+        raise NotFound(f"{sku}: tidak ada stok terdaftar di lokasi {location_id}")
+    previous = inv.online_buffer
+    if buffer_qty != previous:
+        repo.set_online_buffer(db, inv, buffer_qty)
+    db.commit()
+    restored = (
+        reconcile_waiting_orders(db, [(sku, location_id)]) if buffer_qty < previous else []
+    )
+    return {
+        "sku": sku, "location_id": location_id, "previous_buffer": previous,
+        "online_buffer": buffer_qty, "restored_order_ids": restored,
+    }
+
+
 def record_physical_sale(
     db: Session, sku: str, location_id: int, qty: int, reason: str
 ) -> str | None:
@@ -302,6 +326,8 @@ def list_inventory_page(db, page: PageParams, sku, location_id, region_code, low
             },
             "on_hand": r.on_hand, "reserved": r.reserved, "quarantine": r.quarantine,
             "available": r.available, "min_stock": r.min_stock,
+            "online_buffer": r.online_buffer,
+            "sellable_online": max(r.available - r.online_buffer, 0),
         }
         for r in rows
     ]

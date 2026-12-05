@@ -32,7 +32,7 @@ flowchart LR
     subgraph Klien
         UI["Konsol operasional<br/>Vue 3 + frappe-ui"]
         HP["HP konsumen<br/>halaman verifikasi"]
-        KASIR["Perangkat kasir offline<br/>(rencana)"]
+        KASIR["Simulator kasir offline<br/>(halaman /kasir, IndexedDB)"]
     end
 
     subgraph API["FastAPI (satu proses)"]
@@ -110,6 +110,9 @@ Hal penting dari alur ini:
 - Scan pallet atau karton memindahkan seluruh isinya lewat satu query rekursif. Hanya isi yang statusnya sama dengan induknya yang ikut (D-09).
 - Setiap scan dicatat di `scan_events`, termasuk yang ditolak. Ini jejak audit.
 - Anomali **tidak memblokir** perpindahan fisik. Scan ditandai `SUSPICIOUS` untuk diselidiki (D-12).
+- Kalau scan membawa lat/lng, wilayah ditentukan **server** dari titik pusat dan radius (`app/serial/regions.py`). `region_code` dari klien diabaikan. Tanpa koordinat, nilai klien dipakai apa adanya (D-26).
+- Klaim loyalty yang kena anomali tidak dibayar. Klaim itu masuk `held_claims` dan diputuskan operator lewat `POST /loyalty/held-claims/{id}/approve` atau `/reject`. Keputusan yang sama dua kali tidak berefek, keputusan berlawanan ditolak 409 (D-26).
+- Laporan kebocoran membawa `low_sample` bila unit yang di-scan kurang dari 10, supaya persentase dari sampel kecil tidak dibaca sebagai bukti.
 
 Format QR: `kode.hmac16`. Bagian `hmac16` adalah 16 karakter heksadesimal (64 bit) dari HMAC-SHA256 atas kode, dengan satu kunci (`HMAC_SECRET`).
 
@@ -175,6 +178,7 @@ erDiagram
     serial_units ||--o{ serial_units : "induk dari"
     distributors |o--o{ serial_units : "dialokasikan ke"
     serial_units ||--o| loyalty_claims : "diklaim sekali"
+    serial_units ||--o{ held_claims : "klaim ditahan"
     serial_units ||..o{ scan_events : "tanpa FK"
     locations ||--o{ inventory : "menyimpan"
     locations ||--o{ order_items : "sumber barang"
@@ -228,6 +232,7 @@ erDiagram
         int reserved
         int quarantine
         int min_stock
+        int online_buffer
     }
     orders {
         int id PK
@@ -263,6 +268,16 @@ erDiagram
         string account_id
         int points
         datetime claimed_at
+    }
+    held_claims {
+        int id PK
+        string serial_code FK
+        string account_id
+        string reason
+        string status
+        datetime created_at
+        datetime resolved_at
+        string resolution_note
     }
     stock_adjustments {
         int id PK
@@ -382,8 +397,8 @@ Dari menu POS, klik transaksi berkonflik untuk:
 
 ### Yang belum ada
 
-- **[rencana]** Aplikasi kasir dengan antrean offline. Yang ada hanya kontrak di sisi server dan tombol "Simulasi sync" di UI.
-- **[rencana]** Safety buffer stok online per gerai, supaya konflik berkurang dari awal.
+- **Simulator kasir offline** (D-27): halaman `/kasir` menyimpan transaksi di IndexedDB, punya saklar offline, dan mengirim ulang otomatis dengan `client_txn_id` yang sama. **[rencana]** service worker dan aplikasi terpasang.
+- **Safety buffer stok online** (D-27): `inventory.online_buffer`. Reservasi online memakai `on_hand - reserved - quarantine - online_buffer >= qty`, penjualan kasir tidak dibatasi.
 - **Pemulihan otomatis order D2C** (D-25): saat stok terlepas (order dibatalkan atau kedaluwarsa), order D2C berstatus `NEEDS_COMPENSATION` di lokasi dan SKU yang sama dipesan ulang, urut dari yang paling lama, dan kembali ke status sebelum kalah (`orders.status_before_compensation`). Berjalan setelah pembatalan di-commit, dalam transaksi sendiri.
 - **[rencana]** Alokasi ulang order yang kalah dari lokasi lain.
 - **[rencana]** Pemrosesan sync berdasarkan `occurred_at`. Saat ini berdasarkan urutan kedatangan.

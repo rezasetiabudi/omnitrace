@@ -45,8 +45,9 @@ const columns: Column[] = [
     { key: "reserved", label: "Reserved", width: "6rem", align: "right" },
     { key: "quarantine", label: "Karantina", width: "6rem", align: "right" },
     { key: "available", label: "Available", width: "6rem", align: "right" },
+    { key: "online_buffer", label: "Buffer online", width: "8rem", align: "right" },
     { key: "min_stock", label: "Min", width: "5rem", align: "right" },
-    { key: "actions", label: "Aksi", width: "13rem" },
+    { key: "actions", label: "Aksi", width: "17rem" },
 ];
 
 // --- Quarantine dialog: the same form handles "hold" and "release" ---
@@ -73,6 +74,33 @@ async function submitQuarantine(): Promise<void> {
     );
     if (ok) {
         dialogOpen.value = false;
+        await list.reload();
+    }
+}
+
+// --- Online buffer: units online orders must leave on the shelf ---
+const bufferOpen = ref(false);
+const bufferTarget = ref<InventoryItem | null>(null);
+const bufferQty = ref("0");
+function openBuffer(item: InventoryItem): void {
+    bufferTarget.value = item;
+    bufferQty.value = String(item.online_buffer);
+    bufferOpen.value = true;
+}
+async function submitBuffer(): Promise<void> {
+    if (!bufferTarget.value) return;
+    const ok = await action.run(
+        () => stockApi.setOnlineBuffer({
+            sku: bufferTarget.value!.sku,
+            location_id: bufferTarget.value!.location.id,
+            buffer_qty: Number(bufferQty.value),
+        }),
+        (r) => r.restored_order_ids.length
+            ? `Buffer disimpan, ${r.restored_order_ids.length} order dipulihkan`
+            : "Buffer disimpan",
+    );
+    if (ok) {
+        bufferOpen.value = false;
         await list.reload();
     }
 }
@@ -118,6 +146,7 @@ async function lookupAtp(): Promise<void> {
                 <div class="flex gap-1">
                     <Button size="sm" label="Karantina" @click="openDialog(row, 'quarantine')" />
                     <Button size="sm" variant="ghost" label="Lepas" :disabled="row.quarantine === 0" @click="openDialog(row, 'release')" />
+                    <Button size="sm" variant="ghost" label="Buffer" @click="openBuffer(row)" />
                 </div>
             </template>
         </DataTable>
@@ -142,6 +171,19 @@ async function lookupAtp(): Promise<void> {
                 </ul>
             </div>
         </section>
+
+        <Dialog v-model="bufferOpen" title="Buffer stok online" size="sm">
+            <template #default>
+                <p v-if="bufferTarget" class="mb-3 text-p-sm text-ink-gray-6">
+                    {{ bufferTarget.sku }} @ {{ bufferTarget.location.name }}. Order online tidak boleh mengambil unit di bawah
+                    jumlah ini, supaya pembeli di toko tetap terlayani. Kasir tidak dibatasi buffer.
+                </p>
+                <FormControl v-model="bufferQty" type="number" label="Jumlah buffer" />
+            </template>
+            <template #actions>
+                <Button theme="blue" variant="solid" label="Simpan" :loading="action.loading.value" :disabled="bufferQty === '' || Number(bufferQty) < 0" @click="submitBuffer" />
+            </template>
+        </Dialog>
 
         <Dialog
             v-model="dialogOpen"

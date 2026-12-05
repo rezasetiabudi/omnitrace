@@ -34,6 +34,7 @@ const sections: { label: string; items: NavItem[] }[] = [
         label: "Retail",
         items: [
             { label: "POS", to: "/pos", icon: "lucide-store" },
+            { label: "Kasir Offline", to: "/kasir", icon: "lucide-wifi-off" },
             { label: "Loyalty", to: "/loyalty", icon: "lucide-gift" },
         ],
     },

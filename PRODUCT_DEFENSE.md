@@ -19,7 +19,7 @@ Ringkasan per kasus:
 | 1. Gray-market | [SUDAH] dengan batasan | Deteksi dan laporan kebocoran jalan. Wilayah scan diturunkan server dari koordinat. |
 | 2. Fraud poin | [SEBAGIAN] | Aturan klaim jalan. Deteksi kasir nakal baru desain. |
 | 3. Leads-to-purchase Indomaret | [DESAIN] | Tidak ada kode. Jawabannya pendekatan dan eksperimen. |
-| 4. Split-brain POS | [SUDAH] dengan batasan | Kasir menang, order kalah dikompensasi, ada layar penanganan. Perangkat kasir offline belum dibuat. |
+| 4. Split-brain POS | [SUDAH] dengan batasan | Kasir menang, order kalah dikompensasi, ada layar penanganan. Perangkat kasir berupa simulator di browser (D-27), bukan aplikasi terpasang. |
 
 Angka demo (misalnya "4 dari 12 unit bocor") berasal dari data contoh di `scripts/seed_scenarios.py`. Itu bukan data nyata.
 
@@ -51,7 +51,7 @@ Batasan: QR statis bisa difoto. Tanda tangan mencegah kode karangan, bukan kode 
 
 | Kapabilitas di assignment | Cara sistem menjawab | Status |
 |---|---|---|
-| Resiliensi operasi kasir | Kontrak sisi server ada: tiap transaksi membawa `client_txn_id` buatan perangkat, jadi boleh dikirim kapan saja. Aplikasi kasir dengan antrean lokal belum dibuat. UI hanya punya tombol "Simulasi sync". | [SEBAGIAN] |
+| Resiliensi operasi kasir | Kontrak sisi server ada: tiap transaksi membawa `client_txn_id` buatan perangkat, jadi boleh dikirim kapan saja. Halaman **Kasir Offline** (D-27) menyimpan transaksi di IndexedDB perangkat, punya saklar offline, dan mengirim ulang otomatis dengan ID yang sama saat online. Ini simulator di browser: belum ada service worker, jadi halaman tidak bisa dibuka dari nol tanpa jaringan. | [SEBAGIAN] |
 | Validasi unit checkout | Sync memeriksa tiap serial: tanda tangan, status belum terjual, dan serial yang sama tidak bisa dijual dua kali. Serial palsu atau terjual ulang ditandai di transaksi. | [SUDAH] |
 | Rekonsiliasi dan anti-duplikasi | `client_txn_id` UNIQUE dengan `INSERT ... ON CONFLICT DO NOTHING`. Kirim ulang menghasilkan status DUPLICATE dan stok tidak berkurang dua kali. Ada test idempotensi sync. | [SUDAH] |
 
@@ -72,13 +72,13 @@ Batasan: wilayah diturunkan server hanya kalau scan membawa koordinat, dan koord
 | Prototype: verifikasi serial dengan anti-fraud, alokasi stok dengan proteksi konkurensi, mock endpoint rekonsiliasi POS | Ada, ketiganya |
 | ARCHITECTURE.md | Ada, dengan diagram Mermaid |
 | PRODUCT_DEFENSE.md | Dokumen ini |
-| Test suite: race condition stok, siklus status hologram, idempotensi sync offline | 230 test di PostgreSQL asli, ketiganya tercakup |
+| Test suite: race condition stok, siklus status hologram, idempotensi sync offline | 237 test di PostgreSQL asli, ketiganya tercakup |
 
 Rubrik: Data Integrity dan Concurrency 25%, Serialisasi dan Anti-Counterfeit 15%, Offline POS dan Sync 10%, Product Thinking 50%. Bagian terkuat ada di integritas data dan serialisasi. Bagian Offline POS kuat di sisi server saja.
 
 ### Celah terhadap assignment
 
-1. Aplikasi kasir offline di perangkat belum ada. Yang ada hanya kontrak server.
+1. Kasir offline berupa simulator di browser, bukan aplikasi terpasang. Tidak ada service worker, jadi halaman tidak terbuka dari nol tanpa jaringan.
 2. Kasus 3 hanya desain. Itu sesuai assignment ("rancangan solusi data hibrida"), tapi tidak ada prototipe.
 3. Tidak ada autentikasi. Assignment tidak memintanya, tapi pasti ditanyakan.
 4. Refund order yang kalah dari kasir belum otomatis. Operator masih menekan tombol.
@@ -219,10 +219,10 @@ Gerai kehilangan internet. Kasir menjual unit terakhir. Pada saat yang sama, pem
 - Test: `tests/test_pos_sync.py`, `tests/test_pos_conflict.py`, `tests/test_stock_race.py`.
 
 ### Trade-off dan batasan (jujur)
-1. **Perangkat kasir offline belum dibuat.** Yang ada hanya kontrak di sisi server dan tombol "Simulasi sync" di UI. Antrean transaksi di perangkat kasir tidak ada.
+1. **Kasir offline hanya simulator di browser (D-27).** Antrean lokal (IndexedDB) dan kirim ulang otomatis ada, tapi tanpa service worker dan tanpa aplikasi terpasang. Daftar gerai dan SKU disimpan di cache perangkat, dan tanda tangan QR tidak bisa diperiksa di perangkat karena kunci HMAC ada di server.
 2. Pembeli online bisa kecewa setelah membayar. Kompensasi saat ini hanya pembatalan. **Refund uang dilakukan di luar sistem.**
 3. Order D2C yang kalah bisa pulih otomatis bila stok terlepas di lokasi yang sama (D-25). Belum ada alokasi ulang dari lokasi lain atau backorder.
-4. **Belum ada safety buffer**, yaitu porsi stok per gerai yang tidak boleh dijual online. Buffer itu mengurangi konflik dari awal.
+4. **Safety buffer ada, tapi manual (D-27).** Buffer per gerai dan SKU diisi operator lewat menu Stok. Belum ada saran buffer otomatis dari laju jual.
 5. Transaksi sync diproses sesuai urutan kedatangan, bukan urutan `occurred_at`.
 6. Tanpa login, jadi audit belum mencatat siapa yang meninjau atau mengoreksi.
 
@@ -232,7 +232,7 @@ Gerai kehilangan internet. Kasir menjual unit terakhir. Pada saat yang sama, pem
 - **Biaya kompensasi:** nilai order yang kalah. Belum dihitung karena harga belum ada di skema.
 
 ### Yang akan dibangun kalau ada waktu
-- Safety buffer stok online per gerai.
+- Saran buffer otomatis dari laju jual dan tingkat konflik per gerai.
 - Alokasi ulang otomatis order yang kalah dari lokasi lain.
 - Aplikasi kasir dengan antrean offline.
 - Pemrosesan sync berdasarkan `occurred_at`.
@@ -249,7 +249,7 @@ Gerai kehilangan internet. Kasir menjual unit terakhir. Pada saat yang sama, pem
 | Kenyataan fisik tidak boleh ditolak | Kasir menang, anomali hanya menandai | D-12, D-13 |
 | Kode palsu ditolak sebelum menyentuh database | Verifikasi HMAC di awal | D-11 |
 
-Bukti: **230 test** lolos pada Postgres asli. Termasuk 50 thread berebut 10 unit stok (tepat 10 berhasil, 40 ditolak), 20 klaim serentak, dan kiriman sync ganda. Suite dijalankan berulang untuk memastikan tidak flaky. Review skeptis (D-24) menemukan deadlock antara pembatalan order dan sync kasir, dibuktikan dengan test yang gagal dulu, lalu diperbaiki. Test juga diuji dengan merusak kode sengaja pada salinan repo (D-20).
+Bukti: **237 test** lolos pada Postgres asli. Termasuk 50 thread berebut 10 unit stok (tepat 10 berhasil, 40 ditolak), 20 klaim serentak, dan kiriman sync ganda. Suite dijalankan berulang untuk memastikan tidak flaky. Review skeptis (D-24) menemukan deadlock antara pembatalan order dan sync kasir, dibuktikan dengan test yang gagal dulu, lalu diperbaiki. Test juga diuji dengan merusak kode sengaja pada salinan repo (D-20).
 
 ---
 
@@ -260,7 +260,7 @@ Bukti: **230 test** lolos pada Postgres asli. Termasuk 50 thread berebut 10 unit
 3. **Satu kunci tanda tangan untuk semua**, dan tanda tangannya dipotong 64-bit. Belum ada rotasi kunci.
 4. **Koordinat scan dikirim klien.** Wilayah diturunkan server dari koordinat (D-26), tapi koordinat palsu yang konsisten masih lolos.
 5. **Kasus 3 hanya desain.**
-6. **Perangkat kasir offline belum dibuat.**
+6. **Kasir offline hanya simulator di browser**, tanpa service worker.
 7. **Peninjau klaim yang ditahan tidak tercatat**, karena belum ada login.
 8. **`/verify` publik bisa dibanjiri.** Tanpa batas per IP, siapa pun bisa membuat satu kode melewati 5 scan, sehingga klaim sah atas kode itu ditahan (D-24).
 9. **Pagination memakai offset dan COUNT penuh.** Lambat pada tabel sangat besar.
@@ -307,4 +307,4 @@ Row locking dan constraint berperilaku beda. Test race condition di SQLite tidak
 Saya merusak kode sengaja pada salinan repo lalu melihat apakah ada test yang gagal. Dalam audit D-20 dilakukan 15 kerusakan dan semuanya tertangkap setelah perbaikan. Satu kerusakan sempat lolos (rumus DOI memakai ATP, bukan stok fisik) karena data test tidak punya stok yang dipesan. Test pembeda ditambahkan.
 
 **13. Apa yang akan dikerjakan pertama kalau ada satu minggu lagi?**
-Urutannya: autentikasi dan audit siapa-yang-bertindak, aplikasi kasir dengan antrean offline, safety buffer stok online, lalu rasio scan-vs-jual per kasir. Kasus 3 dimulai dari tabel kampanye dan rayon.
+Urutannya: autentikasi dan audit siapa-yang-bertindak, service worker dan aplikasi kasir terpasang, saran buffer otomatis, lalu rasio scan-vs-jual per kasir. Kasus 3 dimulai dari tabel kampanye dan rayon.
