@@ -5,7 +5,7 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.models import Location, PosTransaction
+from app.models import Location, Order, PosTransaction
 from app.query_utils import PageParams, paginate
 
 
@@ -48,6 +48,18 @@ def mark_conflict(db: Session, txn_id: int, note: str) -> None:
     )
 
 
+def get_transaction(db: Session, txn_id: int, for_update: bool = False) -> PosTransaction | None:
+    stmt = select(PosTransaction).where(PosTransaction.id == txn_id)
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    return db.scalars(stmt).first()
+
+
+def orders_with_note(db: Session, note: str) -> list[Order]:
+    stmt = select(Order).where(Order.note == note).order_by(Order.id)
+    return list(db.scalars(stmt))
+
+
 def search_transactions(
     db: Session,
     page: PageParams,
@@ -55,6 +67,7 @@ def search_transactions(
     conflict_flag: bool | None,
     occurred_from,
     occurred_to,
+    resolved: bool | None = None,
 ):
     stmt = select(
         PosTransaction.id.label("id"),
@@ -66,11 +79,15 @@ def search_transactions(
         PosTransaction.synced_at.label("synced_at"),
         PosTransaction.conflict_flag.label("conflict_flag"),
         PosTransaction.conflict_note.label("conflict_note"),
+        PosTransaction.resolved_at.label("resolved_at"),
+        PosTransaction.resolution_note.label("resolution_note"),
     ).join(Location, Location.id == PosTransaction.outlet_id)
     if outlet_id is not None:
         stmt = stmt.where(PosTransaction.outlet_id == outlet_id)
     if conflict_flag is not None:
         stmt = stmt.where(PosTransaction.conflict_flag.is_(conflict_flag))
+    if resolved is not None:
+        stmt = stmt.where(PosTransaction.resolved_at.is_not(None) if resolved else PosTransaction.resolved_at.is_(None))
     if occurred_from is not None:
         stmt = stmt.where(PosTransaction.occurred_at >= occurred_from)
     if occurred_to is not None:

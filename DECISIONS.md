@@ -201,6 +201,17 @@ Format tiap entri:
 - Trade-off / risiko: Tanpa autentikasi (sama seperti API). Tanpa test otomatis di frontend; yang diverifikasi: typecheck, build produksi, semua endpoint dipanggil dari origin UI (CORS + preflight), dan screenshot headless dengan data seed. Alur tulis (dialog) belum diuji klik demi klik.
 - Dampak ke metrik bisnis: Operasional bisa melihat stok rendah, antrean kompensasi, dan anomali distribusi tanpa membuka /docs.
 
+## D-23: Penanganan konflik POS dari halaman POS
+- Tanggal/jam: 2026-12-05
+- Modul: `app/pos/*`, `app/stock/*` (adjust), `app/models.py`, `frontend/src/pages/PosPage.vue`, `scripts/seed_scenarios.py`
+- Masalah: Konflik POS hanya berupa label merah dan catatan yang muncul saat kursor diarahkan. Operator tidak tahu harus berbuat apa, tidak bisa melihat order yang kalah, tidak bisa membetulkan stok, dan label konflik tidak pernah hilang.
+- Opsi yang dipertimbangkan: (1) hanya memperjelas teks, (2) panel konflik dengan aksi langsung (refund order, koreksi stok, tandai selesai), (3) workflow tiket penuh dengan penugasan dan SLA.
+- Keputusan: Opsi 2. Klik baris konflik membuka dialog berisi: penyebab beserta saran tindakan, daftar order online yang kalah dengan tombol "Refund & batalkan", form koreksi stok, dan tombol "Tandai sudah ditinjau".
+- Endpoint baru: `GET /pos/transactions/{id}/orders`, `POST /pos/transactions/{id}/resolve`, `POST /admin/inventory/adjust`. List `/pos/transactions` menerima filter `resolved` dan mengembalikan `resolved_at`, `resolution_note`.
+- Detail yang perlu diketahui reviewer: (1) `conflict_flag` tetap true selamanya sebagai riwayat; status peninjauan disimpan terpisah di `resolved_at`. (2) Order yang kalah dicari lewat teks catatan yang dibuat satu fungsi (`defeat_reason`), tanpa kolom relasi baru. Ini sengaja ringan; kalau teksnya berubah, pencarian ikut berubah karena satu sumber. (3) Koreksi stok menerima NILAI HASIL HITUNG, bukan selisih, sehingga idempoten: permintaan yang sama dua kali tidak mengubah apa pun dan tidak menulis audit kedua. (4) Baris stok dikunci `SELECT FOR UPDATE` sebelum diubah; hasil hitung di bawah `reserved + quarantine` ditolak (409) supaya CHECK constraint tidak jadi satu-satunya pagar. (5) Setiap koreksi tercatat di tabel `stock_adjustments` (sebelum, sesudah, alasan). (6) `resolve` memakai row lock; dua peninjau bersamaan melihat catatan pemenang yang sama.
+- Trade-off / risiko: Tanpa autentikasi, jadi audit belum mencatat SIAPA yang mengoreksi atau meninjau. Refund uang tetap di luar sistem; tombol hanya membatalkan order. Kolom dan tabel baru ditambahkan lewat `create_all` (D-02), jadi database lama perlu `scripts/dev.sh reset`.
+- Dampak ke metrik bisnis: Antrean "perlu ditinjau" bisa dikosongkan, order yang kalah bisa di-refund dari satu layar, dan selisih stok punya jejak audit.
+
 ## Ditunda (ide bagus tapi di luar scope assignment)
 - Alembic migration untuk perubahan skema di production.
 - Idempotency key: simpan hash body dan tolak jika key sama tapi isi beda.
@@ -221,3 +232,6 @@ Format tiap entri:
 - Keyset pagination untuk `scan_events` dan `pos_transactions` kalau datanya besar.
 - Agregat `total` yang di-cache atau diperkirakan untuk tabel besar.
 - UI: gambar QR (sekarang string bertanda tangan + tombol salin), chart tren, mode gelap, autentikasi/peran, test E2E (Playwright), dan generate tipe TypeScript dari OpenAPI supaya `api/types.ts` tidak ditulis tangan.
+- Pergerakan stok lengkap (ledger masuk/keluar/transfer antar lokasi). Saat ini hanya koreksi hasil hitung yang diaudit.
+- Mencatat SIAPA yang meninjau konflik atau mengoreksi stok, menunggu autentikasi.
+- Relasi eksplisit antara transaksi POS dan order yang kalah (kolom FK), kalau pencarian lewat teks catatan tidak cukup.

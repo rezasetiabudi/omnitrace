@@ -62,17 +62,35 @@ class PosTransactionItem(BaseModel):
     synced_at: datetime
     conflict_flag: bool
     conflict_note: str | None
+    resolved_at: datetime | None = None
+    resolution_note: str | None = None
 
 
 @router.get("/pos/transactions", response_model=Page[PosTransactionItem])
 def list_transactions(
     outlet_id: int | None = None,
     conflict_flag: bool | None = None,
+    resolved: bool | None = None,
     occurred_from: datetime | None = None,
     occurred_to: datetime | None = None,
     page: PageParams = Depends(page_params),
     db: Session = Depends(get_db),
 ) -> dict:
     return service.list_transactions_page(
-        db, page, outlet_id, conflict_flag, occurred_from, occurred_to
+        db, page, outlet_id, conflict_flag, occurred_from, occurred_to, resolved
     )
+
+
+class ResolveIn(BaseModel):
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.get("/pos/transactions/{txn_id}/orders")
+def transaction_orders(txn_id: int, db: Session = Depends(get_db)) -> list[dict]:
+    return service.affected_orders(db, txn_id)
+
+
+@router.post("/pos/transactions/{txn_id}/resolve")
+def resolve_transaction(txn_id: int, body: ResolveIn, db: Session = Depends(get_db)) -> dict:
+    txn = service.resolve_transaction(db, txn_id, body.note)
+    return {"id": txn.id, "resolved_at": txn.resolved_at, "resolution_note": txn.resolution_note}

@@ -509,7 +509,7 @@ Kasir pada gerai fisik tetap dapat melayani penjualan ketika koneksi terputus. T
 | **Terjadi / Disinkron** | Waktu penjualan dan waktu transaksi diterima sistem pusat |
 | **Konflik** | Label merah **Konflik** apabila terdapat masalah. Arahkan kursor ke label untuk membaca catatannya. |
 
-Filter: **Outlet** dan **Konflik** (Semua, Ada konflik, Tanpa konflik).
+Filter: **Outlet**, **Konflik** (Semua, Ada konflik, Tanpa konflik), dan **Peninjauan** (Semua, Belum ditinjau, Sudah ditinjau).
 
 #### Prinsip: penjualan kasir diutamakan
 
@@ -525,7 +525,28 @@ Penjualan kasir mencerminkan kejadian nyata: barang telah keluar dan pembayaran 
 
 Apabila beberapa order online bersaing untuk stok yang sama, order yang belum dibayar dikorbankan terlebih dahulu, kemudian order yang telah dibayar.
 
-**Tindak lanjut:** buka menu **Order**, tab **Perlu kompensasi**, klik order terkait, lalu klik **Refund & batalkan**.
+#### Menangani konflik
+
+Klik baris transaksi yang berlabel **Perlu ditinjau**. Dialog **Konflik transaksi POS** menampilkan penyebab, saran tindakan, dan seluruh aksi yang diperlukan dalam satu tempat.
+
+| Penyebab (catatan konflik) | Tindakan |
+|---|---|
+| `order online [...] perlu kompensasi` | Pada bagian **Order online terdampak**, klik **Refund & batalkan** untuk setiap order. Pengembalian uang ke pembeli dilakukan di luar sistem. |
+| `stok sistem X < terjual Y` | Hitung stok fisik gerai. Pada bagian **Koreksi stok**, isi **Hasil hitung fisik** dan **Alasan**, lalu klik **Simpan koreksi**. |
+| `tanda tangan QR tidak valid` | Periksa barang dan gerai terkait karena kemungkinan produk palsu. Catat temuan pada catatan peninjauan. |
+| `... SOLD -> SOLD tidak diizinkan` | Kode sudah pernah terjual. Buka riwayatnya di menu **Serial** untuk menentukan salah scan atau kode disalin. |
+
+Setelah seluruh tindakan selesai:
+
+1. Isi **Catatan peninjauan** (opsional).
+2. Klik **Tandai sudah ditinjau**.
+
+Label berubah menjadi **Sudah ditinjau** dan transaksi keluar dari antrean. Gunakan filter **Peninjauan** (Belum ditinjau) untuk melihat antrean yang tersisa. Jejak konflik tetap tersimpan sebagai riwayat.
+
+**Aturan koreksi stok:**
+- Nilai yang diisi adalah hasil hitung fisik, bukan selisih. Mengirim nilai yang sama dua kali tidak mengubah apa pun.
+- Hasil hitung tidak boleh lebih kecil dari jumlah stok yang sudah dipesan ditambah yang dikarantina. Batalkan order atau lepas karantina terlebih dahulu.
+- Setiap koreksi tercatat (nilai sebelum, nilai sesudah, alasan).
 
 #### Hasil sinkronisasi
 
@@ -688,6 +709,7 @@ Pesan kesalahan ditampilkan sebagai notifikasi merah di pojok layar.
 | `Account exceeded 10 claims in 24h` | Batas klaim harian akun tercapai | Coba kembali setelah 24 jam |
 | Klaim ditahan (`CLAIM_HELD_FOR_REVIEW`) | Terdapat indikasi penyimpangan dan poin tidak dicairkan | Selidiki pada menu **Scan Mencurigakan** |
 | `Tidak bisa menghubungi server API` | Server tidak berjalan | Hubungi tim IT untuk menjalankan `scripts/dev.sh` |
+| `Hasil hitung ... lebih kecil dari stok yang sudah dipesan ...` | Koreksi stok di bawah jumlah yang dipesan dan dikarantina | Batalkan order atau lepas karantina, lalu ulangi |
 | Pesan memuat `422` atau nama kolom | Isian kosong atau nilai tidak wajar (misalnya jumlah 0) | Lengkapi dan perbaiki isian |
 
 ---
@@ -779,7 +801,7 @@ Tidak dibayar dalam 15 menit → Expire order basi  → EXPIRED (stok kembali)
 | Memeriksa keaslian | Verifikasi produk | **Periksa** |
 | Melihat scan tidak wajar | Scan Mencurigakan | Tab **Scan mencurigakan** |
 | Memeriksa distributor yang menjual di luar wilayah | Scan Mencurigakan | Tab **Laporan kebocoran** |
-| Melihat transaksi kasir dan konfliknya | POS | Filter **Konflik** |
+| Menangani konflik kasir (refund, koreksi stok) | POS, klik baris konflik | **Refund & batalkan**, **Simpan koreksi**, **Tandai sudah ditinjau** |
 | Mengklaim poin | Loyalty | **Klaim poin** |
 | Memeriksa poin akun | Loyalty | **Cek poin akun** |
 

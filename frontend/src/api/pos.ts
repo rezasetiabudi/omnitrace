@@ -1,5 +1,5 @@
 import { http, type Query } from "./client";
-import type { LoyaltyClaim, Page, PosTransaction } from "./types";
+import type { LoyaltyClaim, Page, PosAffectedOrder, PosTransaction } from "./types";
 
 export interface PosSyncBody {
     outlet_id: number;
@@ -23,6 +23,13 @@ export const posApi = {
         http.get<Page<PosTransaction>>("/pos/transactions", query),
     // The result shape per transaction is defined by the sync service, so it is
     // kept loose here and only displayed, never branched on.
+    // Online orders that lost their stock to this cashier transaction.
+    affectedOrders: (id: number) =>
+        http.get<PosAffectedOrder[]>(`/pos/transactions/${id}/orders`),
+    resolve: (id: number, note: string) =>
+        http.post<{ id: number; resolved_at: string }>(`/pos/transactions/${id}/resolve`, {
+            note: note || null,
+        }),
     sync: (body: PosSyncBody) =>
         http.post<{ results: Record<string, unknown>[] }>("/pos/sync", body),
 };

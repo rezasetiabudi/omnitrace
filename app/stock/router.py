@@ -186,6 +186,18 @@ def expire_stale_orders(db: Session = Depends(get_db)) -> dict[str, int]:
     return {"expired": service.expire_stale_orders(db)}
 
 
+class AdjustStockIn(BaseModel):
+    sku: str
+    location_id: int
+    counted_qty: int = Field(ge=0)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+@router.post("/admin/inventory/adjust")
+def adjust_stock(body: AdjustStockIn, db: Session = Depends(get_db)) -> dict:
+    return service.adjust_stock(db, body.sku, body.location_id, body.counted_qty, body.reason.strip())
+
+
 @router.post("/admin/quarantine")
 def quarantine(body: QuarantineIn, db: Session = Depends(get_db)) -> dict:
     service.quarantine(db, body.sku, body.location_id, body.qty)

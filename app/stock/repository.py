@@ -12,7 +12,7 @@ from sqlalchemy import case, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.models import Inventory, Location, Order, OrderItem
+from app.models import Inventory, Location, Order, OrderItem, StockAdjustment
 from app.query_utils import PageParams, paginate
 
 AVAILABLE = Inventory.on_hand - Inventory.reserved - Inventory.quarantine
@@ -150,6 +150,23 @@ def lock_inventory(db: Session, sku: str, location_id: int) -> Inventory | None:
         .execution_options(populate_existing=True)
     )
     return db.scalars(stmt).first()
+
+
+def set_on_hand(db: Session, inv: Inventory, counted: int) -> None:
+    """Set physical stock to a counted value. The caller holds the row lock."""
+    db.execute(
+        text("UPDATE inventory SET on_hand = :n WHERE id = :id"),
+        {"n": counted, "id": inv.id},
+    )
+
+
+def add_adjustment(
+    db: Session, sku: str, location_id: int, previous: int, new: int, reason: str
+) -> None:
+    db.add(StockAdjustment(
+        sku=sku, location_id=location_id, previous_on_hand=previous,
+        new_on_hand=new, reason=reason,
+    ))
 
 
 def apply_physical_sale(db: Session, sku: str, location_id: int, qty: int) -> None:

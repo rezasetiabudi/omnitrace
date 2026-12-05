@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
-from app.errors import InvalidTransition, NotFound, OrderExpired, OutOfStock
+from app.errors import Conflict, InvalidTransition, NotFound, OrderExpired, OutOfStock
 from app.models import Inventory, Order
 from app.query_utils import PageParams, as_utc, page_dict
 from app.stock import repository as repo
@@ -153,6 +153,36 @@ def release_quarantine(
         db.rollback()
         raise InvalidTransition("Jumlah karantina lebih kecil dari permintaan")
     db.commit()
+
+
+def adjust_stock(
+    db: Session, sku: str, location_id: int, counted: int, reason: str
+) -> dict:
+    """Set on_hand to a physically counted value (stock-take correction).
+
+    The input is a target value, not a delta, so repeating the same request is
+    harmless: the second call sees nothing to change and writes no audit row.
+    """
+    inv = repo.lock_inventory(db, sku, location_id)
+    if inv is None:
+        db.rollback()
+        raise NotFound(f"{sku}: tidak ada stok terdaftar di lokasi {location_id}")
+    previous = inv.on_hand
+    held = inv.reserved + inv.quarantine
+    if counted < held:
+        db.rollback()
+        # Lowering stock under what is already promised would break the CHECK
+        # constraint; the reservations have to be cancelled or released first.
+        raise Conflict(
+            f"Hasil hitung {counted} lebih kecil dari stok yang sudah dipesan "
+            f"({inv.reserved}) dan dikarantina ({inv.quarantine}). Batalkan order "
+            f"atau lepas karantina dulu."
+        )
+    if counted != previous:
+        repo.set_on_hand(db, inv, counted)
+        repo.add_adjustment(db, sku, location_id, previous, counted, reason)
+    db.commit()
+    return {"sku": sku, "location_id": location_id, "previous_on_hand": previous, "on_hand": counted}
 
 
 def record_physical_sale(

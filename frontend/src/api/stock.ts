@@ -12,6 +12,13 @@ export interface CreateOrderBody {
     items: { sku: string; location_id: number; qty: number }[];
 }
 
+export interface AdjustStockBody {
+    sku: string;
+    location_id: number;
+    counted_qty: number;
+    reason: string;
+}
+
 export type OrderAction = "pay" | "allocate" | "fulfill" | "cancel";
 
 export const stockApi = {
@@ -19,6 +26,9 @@ export const stockApi = {
     stockBySku: (sku: string) =>
         http.get<StockBySku>(`/stock/${encodeURIComponent(sku)}`),
     quarantine: (body: QuarantineBody) => http.post("/admin/quarantine", body),
+    // counted_qty is the physical count (a target), so repeating it is harmless.
+    adjustStock: (body: AdjustStockBody) =>
+        http.post<{ previous_on_hand: number; on_hand: number }>("/admin/inventory/adjust", body),
     releaseQuarantine: (body: QuarantineBody) =>
         http.post("/admin/release-quarantine", body),
 

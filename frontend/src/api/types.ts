@@ -170,6 +170,15 @@ export interface PosTransaction {
     synced_at: string;
     conflict_flag: boolean;
     conflict_note: string | null;
+    resolved_at: string | null;
+    resolution_note: string | null;
+}
+
+export interface PosAffectedOrder {
+    id: number;
+    channel: string;
+    status: string;
+    items: OrderItem[];
 }
 
 export interface LoyaltyClaim {

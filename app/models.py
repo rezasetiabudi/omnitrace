@@ -209,6 +209,10 @@ class PosTransaction(Base):
     )
     conflict_flag: Mapped[bool] = mapped_column(Boolean, default=False)
     conflict_note: Mapped[str | None] = mapped_column(String(500))
+    # A conflict stays flagged forever (it is history); review is tracked
+    # separately so the "needs review" queue can empty out.
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolution_note: Mapped[str | None] = mapped_column(String(500))
 
 
 class LoyaltyClaim(Base):
@@ -224,3 +228,18 @@ class LoyaltyClaim(Base):
     claimed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )
+
+
+class StockAdjustment(Base):
+    """Audit trail for manual stock-count corrections (who/why/before/after)."""
+
+    __tablename__ = "stock_adjustments"
+    __table_args__ = (Index("ix_stock_adj_sku_loc", "sku", "location_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sku: Mapped[str] = mapped_column(String(64))
+    location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"))
+    previous_on_hand: Mapped[int] = mapped_column(Integer)
+    new_on_hand: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
