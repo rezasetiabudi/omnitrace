@@ -16,7 +16,7 @@ Ringkasan per kasus:
 
 | Kasus | Status | Catatan singkat |
 |---|---|---|
-| 1. Gray-market | [SUDAH] dengan batasan | Deteksi dan laporan kebocoran jalan. Wilayah scan masih dikirim klien. |
+| 1. Gray-market | [SUDAH] dengan batasan | Deteksi dan laporan kebocoran jalan. Wilayah scan diturunkan server dari koordinat. |
 | 2. Fraud poin | [SEBAGIAN] | Aturan klaim jalan. Deteksi kasir nakal baru desain. |
 | 3. Leads-to-purchase Indomaret | [DESAIN] | Tidak ada kode. Jawabannya pendekatan dan eksperimen. |
 | 4. Split-brain POS | [SUDAH] dengan batasan | Kasir menang, order kalah dikompensasi, ada layar penanganan. Perangkat kasir offline belum dibuat. |
@@ -61,9 +61,9 @@ Batasan: QR statis bisa difoto. Tanda tangan mencegah kode karangan, bukan kode 
 |---|---|---|
 | Visibilitas stok terpusat | Inventory per lokasi (gudang, hub distributor, gerai) dengan filter dan paginasi, ditampilkan di Command Center. | [SUDAH] |
 | Telemetri runout (Days of Inventory) | DOI = stok dibagi laju jual harian. Alert muncul kalau di bawah ambang aman. Contoh di data seed: Gerai Darmo sekitar 6 hari. | [SUDAH] |
-| Peringatan dini anomali distribusi | Scan di luar region alokasi ditandai gray-market. Laporan kebocoran per distributor menampilkan persentase dan jumlah unit yang di-scan. | [SUDAH] dengan batasan |
+| Peringatan dini anomali distribusi | Scan di luar region alokasi ditandai gray-market. Wilayah diturunkan server dari koordinat. Laporan kebocoran per distributor menampilkan persentase, jumlah unit yang di-scan, dan penanda sampel kecil. | [SUDAH] dengan batasan |
 
-Batasan: region scan dikirim klien, bukan diturunkan dari koordinat di server. Persentase berisik kalau sampelnya kecil.
+Batasan: wilayah diturunkan server hanya kalau scan membawa koordinat, dan koordinat itu sendiri dikirim klien. Laporan kebocoran menandai sampel kecil (`low_sample`), tapi persentasenya tetap berisik.
 
 ### Deliverables (Bagian 4) dan rubrik (Bagian 5)
 
@@ -72,7 +72,7 @@ Batasan: region scan dikirim klien, bukan diturunkan dari koordinat di server. P
 | Prototype: verifikasi serial dengan anti-fraud, alokasi stok dengan proteksi konkurensi, mock endpoint rekonsiliasi POS | Ada, ketiganya |
 | ARCHITECTURE.md | Ada, dengan diagram Mermaid |
 | PRODUCT_DEFENSE.md | Dokumen ini |
-| Test suite: race condition stok, siklus status hologram, idempotensi sync offline | 219 test di PostgreSQL asli, ketiganya tercakup |
+| Test suite: race condition stok, siklus status hologram, idempotensi sync offline | 230 test di PostgreSQL asli, ketiganya tercakup |
 
 Rubrik: Data Integrity dan Concurrency 25%, Serialisasi dan Anti-Counterfeit 15%, Offline POS dan Sync 10%, Product Thinking 50%. Bagian terkuat ada di integritas data dan serialisasi. Bagian Offline POS kuat di sisi server saja.
 
@@ -102,8 +102,8 @@ Setiap pallet, karton, dan unit punya kode sendiri. Setiap kode dipindai di seti
 - Test: `tests/test_serial.py`, `tests/test_command_center.py`, `tests/test_seed.py`.
 
 ### Trade-off dan batasan (jujur)
-1. **Wilayah scan dikirim oleh klien** (`region_code`). Pemalsu bisa mengirim wilayah yang "benar". Untuk produksi, server harus menurunkan wilayah dari koordinat. Dicatat di D-18.
-2. **Persentase bergejolak di sampel kecil.** Satu unit di luar wilayah dari satu unit yang dipindai menghasilkan 100%. Belum ada batas sampel minimum.
+1. **Wilayah diturunkan dari koordinat, bukan dari klien (D-26).** Kalau scan membawa lat/lng, server menentukan wilayah dan mengabaikan `region_code` dari klien. Tanpa koordinat, nilai klien dipakai apa adanya. Pemalsu masih bisa mengirim koordinat palsu, tapi harus konsisten dengan aturan perjalanan mustahil. Wilayah dikenali lewat titik pusat dan radius di `anomaly_config.py`, bukan batas administratif.
+2. **Persentase bergejolak di sampel kecil.** Satu unit di luar wilayah dari satu unit yang dipindai menghasilkan 100%. Laporan kini membawa `low_sample` dan `min_sample` (10 unit), dan UI tidak mewarnainya sebagai bahaya. Angka 10 adalah tebakan yang perlu dituning.
 3. **Konsumen yang membawa produk ke kota lain ikut terhitung bocor.** Distributor yang sah memindahkan stok antar wilayah juga ikut terflag, karena belum ada izin lintas wilayah.
 4. Unit yang tidak pernah dipindai tidak terlihat sama sekali. Sistem hanya melihat apa yang dipindai.
 
@@ -146,7 +146,7 @@ Poin hanya cair kalau produk sudah **terjual lewat kasir**. Satu kode hanya bisa
 ### Trade-off dan batasan (jujur)
 1. Kasir nakal masih bisa membuat transaksi penjualan palsu lalu mengklaim sendiri. Hanya rasio per kasir yang bisa menangkapnya, dan itu belum ada.
 2. Siapa yang mengklaim lebih dulu setelah status `SOLD` yang menang. Kepemilikan asli tidak diverifikasi (tanpa struk atau OTP).
-3. Klaim yang ditahan belum punya jalur review. Poinnya tertahan tanpa ada yang memutuskan.
+3. Klaim yang ditahan punya jalur review (D-26): `GET /loyalty/held-claims`, `POST .../approve` dan `.../reject`, dan bagian "Klaim menunggu peninjauan" di menu Loyalty. Yang belum ada: pencatatan siapa yang memutuskan, karena belum ada login.
 4. Batas 10 klaim per hari adalah tebakan. Harus dituning dari data nyata.
 5. Tidak ada login, jadi "akun" hanyalah teks yang dikirim pemanggil.
 
@@ -249,7 +249,7 @@ Gerai kehilangan internet. Kasir menjual unit terakhir. Pada saat yang sama, pem
 | Kenyataan fisik tidak boleh ditolak | Kasir menang, anomali hanya menandai | D-12, D-13 |
 | Kode palsu ditolak sebelum menyentuh database | Verifikasi HMAC di awal | D-11 |
 
-Bukti: **219 test** lolos pada Postgres asli. Termasuk 50 thread berebut 10 unit stok (tepat 10 berhasil, 40 ditolak), 20 klaim serentak, dan kiriman sync ganda. Suite dijalankan berulang untuk memastikan tidak flaky. Review skeptis (D-24) menemukan deadlock antara pembatalan order dan sync kasir, dibuktikan dengan test yang gagal dulu, lalu diperbaiki. Test juga diuji dengan merusak kode sengaja pada salinan repo (D-20).
+Bukti: **230 test** lolos pada Postgres asli. Termasuk 50 thread berebut 10 unit stok (tepat 10 berhasil, 40 ditolak), 20 klaim serentak, dan kiriman sync ganda. Suite dijalankan berulang untuk memastikan tidak flaky. Review skeptis (D-24) menemukan deadlock antara pembatalan order dan sync kasir, dibuktikan dengan test yang gagal dulu, lalu diperbaiki. Test juga diuji dengan merusak kode sengaja pada salinan repo (D-20).
 
 ---
 
@@ -258,10 +258,10 @@ Bukti: **219 test** lolos pada Postgres asli. Termasuk 50 thread berebut 10 unit
 1. **Tidak ada autentikasi.** Siapa pun yang bisa membuka alamat sistem bisa mengubah data. Cukup untuk demo, tidak untuk produksi.
 2. **QR bersifat statis.** QR yang difoto bisa dipakai ulang. Mitigasinya hanya heuristik (perjalanan mustahil, scan berulang), bukan pencegahan.
 3. **Satu kunci tanda tangan untuk semua**, dan tanda tangannya dipotong 64-bit. Belum ada rotasi kunci.
-4. **Wilayah scan dikirim klien.** Bisa dipalsukan.
+4. **Koordinat scan dikirim klien.** Wilayah diturunkan server dari koordinat (D-26), tapi koordinat palsu yang konsisten masih lolos.
 5. **Kasus 3 hanya desain.**
 6. **Perangkat kasir offline belum dibuat.**
-7. **Klaim yang ditahan belum punya jalur review.**
+7. **Peninjau klaim yang ditahan tidak tercatat**, karena belum ada login.
 8. **`/verify` publik bisa dibanjiri.** Tanpa batas per IP, siapa pun bisa membuat satu kode melewati 5 scan, sehingga klaim sah atas kode itu ditahan (D-24).
 9. **Pagination memakai offset dan COUNT penuh.** Lambat pada tabel sangat besar.
 10. **Skema dibuat dengan `create_all`, tanpa migrasi** (D-02). Perubahan skema di produksi butuh Alembic.

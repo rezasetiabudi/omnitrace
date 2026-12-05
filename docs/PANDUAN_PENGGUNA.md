@@ -711,7 +711,7 @@ Pesan kesalahan ditampilkan sebagai notifikasi merah di pojok layar.
 | `Claim attempted while status is ..., not sold through a cashier` | Produk belum tercatat terjual di kasir | Pastikan penjualan telah dicatat (status `SOLD`) |
 | `Serial already claimed by another account` | Kode telah diklaim akun lain | Tidak dapat diklaim kembali |
 | `Account exceeded 10 claims in 24h` | Batas klaim harian akun tercapai | Coba kembali setelah 24 jam |
-| Klaim ditahan (`CLAIM_HELD_FOR_REVIEW`) | Terdapat indikasi penyimpangan dan poin tidak dicairkan | Selidiki pada menu **Scan Mencurigakan** |
+| Klaim ditahan (`CLAIM_HELD_FOR_REVIEW`) | Terdapat indikasi penyimpangan dan poin tidak dicairkan | Putuskan pada menu **Loyalty**, bagian **Klaim menunggu peninjauan**: **Setujui** (poin dibayar) atau **Tolak** |
 | `Tidak bisa menghubungi server API` | Server tidak berjalan | Hubungi tim IT untuk menjalankan `scripts/dev.sh` |
 | `Hasil hitung ... lebih kecil dari stok yang sudah dipesan ...` | Koreksi stok di bawah jumlah yang dipesan dan dikarantina | Batalkan order atau lepas karantina, lalu ulangi |
 | Pesan memuat `422` atau nama kolom | Isian kosong atau nilai tidak wajar (misalnya jumlah 0) | Lengkapi dan perbaiki isian |
@@ -728,7 +728,7 @@ Pesan kesalahan ditampilkan sebagai notifikasi merah di pojok layar.
 | **Belum ada aplikasi kasir** | Menu POS hanya menerima dan menampilkan transaksi. Perangkat kasir yang menyimpan transaksi saat offline belum dibangun. **Simulasi sync** hanya meniru pengiriman dari perangkat tersebut. |
 | **Belum ada pencatatan pembayaran** | Status "dibayar" ditandai secara manual oleh pengguna. |
 | **Pengembalian dana tidak otomatis** | Tombol **Refund & batalkan** hanya mengubah status. Pengembalian dana dilakukan di luar sistem. |
-| **Belum ada peninjauan klaim yang ditahan** | Klaim yang ditahan karena indikasi penyimpangan belum memiliki layar persetujuan atau penolakan. |
+| **Peninjau tidak tercatat** | Keputusan setujui atau tolak klaim yang ditahan belum mencatat siapa yang memutuskan, karena belum ada login. |
 | **Belum ada ekspor data** | Ekspor ke Excel atau PDF belum tersedia. |
 | **Belum ada penjadwalan otomatis** | Order kedaluwarsa dibersihkan hanya ketika **Expire order basi** ditekan. |
 

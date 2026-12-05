@@ -96,6 +96,9 @@ def leakage_report(db: Session, distributor_id: int) -> dict:
         "distributor": distributor.name,
         "region_code": distributor.region_code,
         **counts,
+        "min_sample": cfg.LEAKAGE_MIN_SAMPLE,
+        # Below the minimum the percentage is shown but must not be acted on.
+        "low_sample": scanned < cfg.LEAKAGE_MIN_SAMPLE,
         # Denominator = units already scanned, not the whole allocation: units
         # never scanned have no location evidence yet.
         "leakage_pct": round(100 * counts["leaked_units"] / scanned, 1) if scanned else 0.0,

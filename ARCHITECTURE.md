@@ -419,7 +419,7 @@ Dependency backend ada lima: `fastapi`, `uvicorn`, `sqlalchemy`, `psycopg`, dan 
 | Tanpa autentikasi dan otorisasi | Siapa pun bisa mengubah data. Audit tidak mencatat siapa yang bertindak. |
 | QR statis | QR yang difoto bisa dipakai ulang. Hanya ada deteksi heuristik. |
 | Satu kunci HMAC, tanda tangan 64 bit | Belum ada rotasi kunci. |
-| `region_code` dikirim klien | Bisa dipalsukan. |
+| Koordinat scan dikirim klien | Wilayah diturunkan server dari koordinat (D-26), tapi koordinat palsu yang konsisten masih lolos. |
 | Pagination offset dan `COUNT` penuh | Lambat pada tabel sangat besar. |
 | `/verify` publik tanpa batas per IP | Bisa dibanjiri sampai klaim sah ditahan (D-24). |
 | Tanpa penjadwal | Order kedaluwarsa dibersihkan lewat endpoint admin. |

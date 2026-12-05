@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.enums import HeldClaimStatus
 from app.query_utils import PageParams
 from app.schemas_common import Page, page_params
 from app.loyalty import service
@@ -58,3 +59,39 @@ def list_claims(
     db: Session = Depends(get_db),
 ) -> dict:
     return service.list_claims_page(db, page, account_id, serial_code)
+
+
+class HeldClaimItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    serial_code: str
+    account_id: str
+    reason: str
+    status: str
+    created_at: datetime
+    resolved_at: datetime | None
+    resolution_note: str | None
+
+
+class ReviewIn(BaseModel):
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.get("/loyalty/held-claims", response_model=Page[HeldClaimItem])
+def list_held_claims(
+    status: HeldClaimStatus | None = None,
+    page: PageParams = Depends(page_params),
+    db: Session = Depends(get_db),
+) -> dict:
+    return service.list_held_claims_page(db, page, status.value if status else None)
+
+
+@router.post("/loyalty/held-claims/{held_id}/approve", response_model=HeldClaimItem)
+def approve_held_claim(held_id: int, body: ReviewIn, db: Session = Depends(get_db)):
+    return service.resolve_held_claim(db, held_id, True, body.note)
+
+
+@router.post("/loyalty/held-claims/{held_id}/reject", response_model=HeldClaimItem)
+def reject_held_claim(held_id: int, body: ReviewIn, db: Session = Depends(get_db)):
+    return service.resolve_held_claim(db, held_id, False, body.note)

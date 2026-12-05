@@ -73,8 +73,8 @@ Yang ada kontrak sisi server (sync, idempotensi, konflik) dan tombol "Simulasi s
 **4. Kasus 3 (Indomaret) hanya desain.**
 Tidak ada kode untuk voucher, geofence, atau kelompok kontrol. *Perbaikan:* tabel kampanye dan rayon, voucher dengan batas geofence, laporan lift per rayon.
 
-**5. Wilayah scan dikirim klien dan laporan kebocoran berisik di sampel kecil.**
-Pemalsu bisa mengirim wilayah yang benar. Satu unit di luar wilayah dari satu unit yang dipindai menjadi 100%. *Perbaikan:* turunkan wilayah dari koordinat di server dan tetapkan ambang sampel minimum.
+**5. Koordinat scan dikirim klien dan laporan kebocoran masih berisik di sampel kecil.**
+Wilayah sudah diturunkan server dari koordinat (D-26), tapi koordinat palsu yang konsisten masih lolos. Sampel di bawah 10 unit ditandai, bukan disembunyikan. *Perbaikan:* validasi koordinat dengan sinyal lain (IP, perangkat) dan tuning ambang dari data nyata.
 
 ## Tiga hal yang harus bisa kamu jelaskan sendiri
 

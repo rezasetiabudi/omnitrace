@@ -236,6 +236,16 @@ Format tiap entri:
 - Trade-off / risiko: Refund order yang kalah dari kasir TIDAK melepas stok apa pun karena reservasinya sudah dilepas saat sync; pemulihan hanya terjadi kalau ada stok bebas dari sumber lain (pembatalan order lain atau kedaluwarsa). Pembeli D2C bisa menerima pemberitahuan "kalah" lalu "pulih"; belum ada notifikasi ke pembeli. Pemulihan tidak dipicu oleh koreksi stok atau pelepasan karantina (ditunda).
 - Dampak ke metrik bisnis: Biaya kompensasi dan waktu resolusi turun karena sebagian order D2C pulih tanpa tindakan manual.
 
+## D-26: Wilayah dari koordinat, ambang sampel, dan review klaim yang ditahan
+- Tanggal/jam: 2026-12-05
+- Modul: `app/serial/regions.py`, `app/serial/anomaly*.py`, `app/loyalty/*`, `app/models.py` (HeldClaim), `frontend` (LoyaltyPage, AnomaliesPage)
+- Masalah: (1) `region_code` dari klien bisa dipalsukan, sehingga scan gray-market bisa disembunyikan. (2) Laporan kebocoran memberi 100% dari satu unit. (3) Klaim yang ditahan tidak punya jalur keputusan, jadi poinnya tertahan selamanya.
+- Keputusan: (1) Kalau ada lat/lng, server menurunkan wilayah dari titik pusat dan radius (`REGION_CENTERS`) dan mengabaikan nilai klien. Titik di luar semua radius berarti tanpa wilayah, bukan percaya klien. Tanpa koordinat, nilai klien dipakai. (2) Laporan membawa `low_sample` dan `min_sample` (10). Angka tetap ditampilkan supaya tidak menyembunyikan data. (3) Tabel `held_claims` dengan UNIQUE (serial, akun). Setujui membayar poin dan mengubah unit jadi CLAIMED. Tolak hanya menutup antrean. Keputusan yang sama dua kali tidak berefek, keputusan berlawanan ditolak 409.
+- Alternatif ditolak: menambah status ke `loyalty_claims` (mengubah arti hitungan poin dan batas harian), dan memakai geofence berbentuk poligon (lebih akurat, tapi butuh data batas wilayah).
+- Konkurensi: urutan kunci sama dengan klaim (baris serial dulu, lalu baris held). Bug ditemukan test paralel: pembacaan ulang dengan `FOR UPDATE` mengembalikan objek lama dari cache sesi, sehingga status basi. Diperbaiki dengan `populate_existing`.
+- Hasil: 230 test lolos. Empat perusakan kode sengaja di salinan repo semuanya tertangkap.
+- Batas: radius hanya mencakup JKT dan SBY. Peninjau tidak tercatat (belum ada login). Skema berubah, jalankan `scripts/dev.sh reset`.
+
 ## Ditunda (ide bagus tapi di luar scope assignment)
 - Alembic migration untuk perubahan skema di production.
 - Idempotency key: simpan hash body dan tolak jika key sama tapi isi beda.
@@ -246,10 +256,7 @@ Format tiap entri:
 - Re-alokasi otomatis order NEEDS_COMPENSATION dari lokasi lain / backorder.
 - Safety buffer: porsi stok per gerai yang tidak boleh dijual online.
 - Urutan pemrosesan sync berdasarkan `occurred_at`.
-- Turunkan region dari lat/lng di server (geofence), bukan dari klien.
-- Ambang sampel minimum di leakage report (mis. >= 30 unit sebelum persen ditampilkan).
 - Tabel agregat penjualan harian untuk command center (menggantikan query langsung).
-- Jalur review dan pelepasan untuk klaim yang ditahan (CLAIM_HELD_FOR_REVIEW).
 - Rasio scan-vs-jual per kasir/outlet untuk mendeteksi kasir nakal.
 - Autentikasi untuk endpoint admin dan operator (/admin/*, /scan, /pos/sync).
 - Verifikasi kepemilikan lewat struk/OTP pada klaim loyalty.

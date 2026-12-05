@@ -34,6 +34,7 @@ SERIAL_LEVELS = ("UNIT", "CARTON", "PALLET")
 SERIAL_STATUSES = ("PRODUCED", "IN_WAREHOUSE", "DISTRIBUTED", "SOLD", "CLAIMED")
 SCAN_SOURCES = ("FACTORY", "WAREHOUSE", "DISTRIBUTOR", "CASHIER", "CONSUMER")
 SCAN_RESULTS = ("ACCEPTED", "REJECTED", "SUSPICIOUS", "UNKNOWN")
+HELD_CLAIM_STATUSES = ("PENDING", "APPROVED", "REJECTED")
 LOCATION_TYPES = ("WAREHOUSE", "HUB", "OUTLET")
 ORDER_CHANNELS = ("D2C", "MARKETPLACE", "POS")
 ORDER_STATUSES = (
@@ -232,6 +233,29 @@ class LoyaltyClaim(Base):
     claimed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )
+
+
+class HeldClaim(Base):
+    """A loyalty claim held for human review instead of paying out immediately."""
+
+    __tablename__ = "held_claims"
+    __table_args__ = (
+        # One row per (serial, account): the same account retrying does not pile up reviews.
+        UniqueConstraint("serial_code", "account_id", name="uq_held_serial_account"),
+        enum_check("status", HELD_CLAIM_STATUSES),
+        Index("ix_held_status_time", "status", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    serial_code: Mapped[str] = mapped_column(ForeignKey("serial_units.code"))
+    account_id: Mapped[str] = mapped_column(String(100))
+    reason: Mapped[str] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(String(20), default="PENDING")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolution_note: Mapped[str | None] = mapped_column(String(500))
 
 
 class StockAdjustment(Base):

@@ -13,3 +13,14 @@ REPEAT_SCAN_MAX = 5
 
 # Maximum number of anomalies returned by GET /anomalies.
 ANOMALY_LIST_LIMIT = 100
+
+# Region centers used to derive region_code from coordinates on the server:
+# code -> (lat, lng, radius_km). Points outside every radius have no region.
+REGION_CENTERS = {
+    "JKT": (-6.2088, 106.8456, 60.0),
+    "SBY": (-7.2575, 112.7521, 60.0),
+}
+
+# Leakage percentage is noisy on tiny samples (1 of 1 unit = 100%). Below this
+# many scanned units the report says so instead of presenting a firm number.
+LEAKAGE_MIN_SAMPLE = 10

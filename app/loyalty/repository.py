@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.models import LoyaltyClaim
+from app.models import HeldClaim, LoyaltyClaim
 from app.query_utils import PageParams, paginate
 
 
@@ -46,4 +46,30 @@ def search_claims(db: Session, page: PageParams, account_id: str | None, serial_
     if serial_code:
         stmt = stmt.where(LoyaltyClaim.serial_code == serial_code)
     stmt = stmt.order_by(LoyaltyClaim.claimed_at.desc(), LoyaltyClaim.id.desc())
+    return paginate(db, stmt, page, scalars=True)
+
+
+def add_held_claim(db: Session, serial_code: str, account_id: str, reason: str) -> None:
+    stmt = (
+        insert(HeldClaim)
+        .values(serial_code=serial_code, account_id=account_id, reason=reason[:500])
+        .on_conflict_do_nothing(constraint="uq_held_serial_account")
+    )
+    db.execute(stmt)
+
+
+def get_held_claim(db: Session, held_id: int, for_update: bool = False) -> HeldClaim | None:
+    stmt = select(HeldClaim).where(HeldClaim.id == held_id)
+    if for_update:
+        # populate_existing: the row was already loaded unlocked, and a plain locked
+        # re-select would return the stale cached status instead of the committed one.
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    return db.scalars(stmt).first()
+
+
+def search_held_claims(db: Session, page: PageParams, status: str | None):
+    stmt = select(HeldClaim)
+    if status:
+        stmt = stmt.where(HeldClaim.status == status)
+    stmt = stmt.order_by(HeldClaim.created_at.desc(), HeldClaim.id.desc())
     return paginate(db, stmt, page, scalars=True)

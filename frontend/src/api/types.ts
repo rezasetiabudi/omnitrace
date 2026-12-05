@@ -125,6 +125,8 @@ export interface LeakageReport {
     scanned_units: number;
     leaked_units: number;
     leakage_pct: number;
+    min_sample: number;
+    low_sample: boolean;
 }
 
 export interface StockAlert {
@@ -189,6 +191,17 @@ export interface LoyaltyClaim {
     account_id: string;
     points: number;
     claimed_at: string;
+}
+
+export interface HeldClaim {
+    id: number;
+    serial_code: string;
+    account_id: string;
+    reason: string;
+    status: "PENDING" | "APPROVED" | "REJECTED";
+    created_at: string;
+    resolved_at: string | null;
+    resolution_note: string | null;
 }
 
 export interface Verdict {

@@ -124,7 +124,13 @@ async function loadReport(): Promise<void> {
                 <StatCard label="Distributor" :value="report.distributor" :hint="`Region ${report.region_code}`" icon="lucide-truck" />
                 <StatCard label="Unit di-scan" :value="report.scanned_units" icon="lucide-scan-line" />
                 <StatCard label="Unit bocor" :value="report.leaked_units" icon="lucide-route" :tone="report.leaked_units > 0 ? 'danger' : 'default'" />
-                <StatCard label="Kebocoran" :value="`${report.leakage_pct}%`" icon="lucide-percent" :tone="report.leakage_pct > 0 ? 'danger' : 'default'" />
+                <StatCard
+                    label="Kebocoran"
+                    :value="`${report.leakage_pct}%`"
+                    :hint="report.low_sample ? `Sampel kecil (minimal ${report.min_sample} unit), belum bisa dijadikan dasar tindakan` : undefined"
+                    icon="lucide-percent"
+                    :tone="report.low_sample ? 'default' : report.leakage_pct > 0 ? 'danger' : 'default'"
+                />
             </div>
         </template>
     </PageLayout>

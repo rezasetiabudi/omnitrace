@@ -2,7 +2,7 @@
 import { ref } from "vue";
 import { Button, Dialog, FormControl } from "frappe-ui";
 import { loyaltyApi } from "@/api/pos";
-import type { LoyaltyClaim } from "@/api/types";
+import type { HeldClaim, LoyaltyClaim } from "@/api/types";
 import DataTable, { type Column } from "@/components/DataTable.vue";
 import PageLayout from "@/components/PageLayout.vue";
 import PaginationBar from "@/components/PaginationBar.vue";
@@ -18,6 +18,26 @@ const columns: Column[] = [
     { key: "serial_code", label: "Serial" },
     { key: "points", label: "Poin", width: "6rem", align: "right" },
 ];
+
+// --- Held claims (anomaly detected, waiting for a reviewer) ---
+const heldList = usePagedList(loyaltyApi.heldClaims, { status: "PENDING" });
+const heldColumns: Column[] = [
+    { key: "created_at", label: "Waktu", width: "12rem" },
+    { key: "account_id", label: "Akun" },
+    { key: "serial_code", label: "Serial" },
+    { key: "reason", label: "Alasan ditahan" },
+    { key: "actions", label: "", width: "13rem", align: "right" },
+];
+const reviewing = useAction();
+async function review(row: HeldClaim, decision: "approve" | "reject"): Promise<void> {
+    const note = window.prompt(decision === "approve" ? "Catatan persetujuan (opsional)" : "Alasan penolakan (opsional)") ?? null;
+    if (note === null) return;
+    const ok = await reviewing.run(
+        () => loyaltyApi.reviewHeld(row.id, decision, note),
+        () => (decision === "approve" ? "Klaim disetujui, poin ditambahkan" : "Klaim ditolak"),
+    );
+    if (ok) await Promise.all([heldList.reload(), list.reload()]);
+}
 
 // --- Points lookup ---
 const lookupId = ref("");
@@ -81,6 +101,22 @@ async function submitClaim(): Promise<void> {
                     ejaan ID sama persis dengan yang ada di tabel klaim.
                 </p>
             </div>
+        </section>
+
+        <section class="card space-y-3 p-5">
+            <h2 class="section-title">Klaim menunggu peninjauan</h2>
+            <p class="text-p-sm text-ink-gray-5">
+                Klaim ditahan kalau terdeteksi anomali (mis. perjalanan mustahil). Poin baru dibayar setelah disetujui.
+            </p>
+            <DataTable :columns="heldColumns" :rows="heldList.items.value" :row-key="(c: HeldClaim) => c.id" :loading="heldList.loading.value">
+                <template #cell-created_at="{ row }">{{ formatDateTime(row.created_at) }}</template>
+                <template #cell-actions="{ row }">
+                    <div class="flex justify-end gap-2">
+                        <Button size="sm" label="Setujui" :loading="reviewing.loading.value" @click="review(row, 'approve')" />
+                        <Button size="sm" theme="red" label="Tolak" :loading="reviewing.loading.value" @click="review(row, 'reject')" />
+                    </div>
+                </template>
+            </DataTable>
         </section>
 
         <div class="filter-bar">

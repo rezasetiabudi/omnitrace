@@ -1,6 +1,6 @@
 """Hologram serialization & state machine business logic. No HTTP."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
 from sqlalchemy import insert
@@ -17,6 +17,7 @@ from app.errors import (
 from app.models import Batch, SerialUnit
 from app.query_utils import PageParams, as_utc, page_dict
 from app.serial import anomaly
+from app.serial import regions
 from app.serial import repository as repo
 from app.serial import signing
 
@@ -41,6 +42,12 @@ class ScanInput:
     region_code: str | None = None
     actor: str | None = None
     scanned_at: datetime | None = None  # operators may sync late; consumers are always 'now'
+
+
+def _with_server_region(scan: ScanInput) -> ScanInput:
+    return replace(
+        scan, region_code=regions.effective_region(scan.lat, scan.lng, scan.region_code)
+    )
 
 
 def create_batch(db: Session, batch_id: str, sku: str, mfg_location: str) -> Batch:
@@ -113,6 +120,7 @@ def transition_serial(
     distributor_id: int | None = None,
 ) -> SerialUnit:
     """Move a serial (and its descendants) to a new status via an operator scan."""
+    scan = _with_server_region(scan)
     try:
         code = signing.verify(scan.qr)
     except signing.InvalidSignature as exc:
@@ -170,6 +178,7 @@ def sell_in_pos(db: Session, scan: ScanInput) -> str | None:
     A cashier sale is a fact, so serial problems do not reject the transaction;
     they are returned as a note for conflict_note. None = clean.
     """
+    scan = _with_server_region(scan)
     try:
         code = signing.verify(scan.qr)
     except signing.InvalidSignature:
@@ -194,6 +203,7 @@ def sell_in_pos(db: Session, scan: ScanInput) -> str | None:
 
 def verify_for_consumer(db: Session, scan: ScanInput) -> dict[str, str]:
     """Public endpoint: ASLI / MENCURIGAKAN / TIDAK DIKENAL + reason."""
+    scan = _with_server_region(scan)
     try:
         code = signing.verify(scan.qr)
     except signing.InvalidSignature:

@@ -1,5 +1,5 @@
 import { http, type Query } from "./client";
-import type { LoyaltyClaim, Page, PosAffectedOrder, PosTransaction } from "./types";
+import type { HeldClaim, LoyaltyClaim, Page, PosAffectedOrder, PosTransaction } from "./types";
 
 export interface PosSyncBody {
     outlet_id: number;
@@ -40,6 +40,9 @@ export const loyaltyApi = {
         http.get<Record<string, unknown>>(
             `/loyalty/accounts/${encodeURIComponent(accountId)}/points`,
         ),
+    heldClaims: (query: Query) => http.get<Page<HeldClaim>>("/loyalty/held-claims", query),
+    reviewHeld: (id: number, decision: "approve" | "reject", note: string) =>
+        http.post<HeldClaim>(`/loyalty/held-claims/${id}/${decision}`, { note: note || null }),
     claim: (body: ClaimBody) =>
         http.post<{
             serial_code: string;
