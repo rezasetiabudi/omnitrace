@@ -28,5 +28,124 @@ Format tiap entri:
 - Alasan: Prototipe selalu mulai dari database kosong; migration menambah file dan langkah yang tidak memberi nilai di tahap ini.
 - Trade-off / risiko: Perubahan skema di DB yang sudah berisi data tidak terkelola. Untuk production wajib pindah ke Alembic.
 
+## D-03: Skema: constraint di database, bukan hanya di kode
+- Tanggal/jam: 2026-12-05
+- Modul: skema (models.py)
+- Masalah: Bug atau race condition di kode bisa menghasilkan stok negatif, order ganda, atau serial diklaim dua kali.
+- Opsi yang dipertimbangkan: validasi di kode saja; CHECK/UNIQUE di DB sebagai tambahan.
+- Keputusan: CHECK (`on_hand>=0`, `reserved>=0`, `reserved+quarantine<=on_hand`, `qty>0`) dan UNIQUE (`idempotency_key`, `client_txn_id`, `loyalty_claims.serial_code`, `inventory(sku,location_id)`) di level DB.
+- Alasan: Kode bisa salah dan dua proses bisa berjalan serentak; DB adalah satu-satunya titik yang melihat semua penulisan. Constraint = pertahanan terakhir yang tidak bisa dilewati.
+- Trade-off / risiko: Pelanggaran muncul sebagai IntegrityError, harus diterjemahkan jadi error yang ramah.
+- Dampak ke metrik bisnis: Oversell dan double-claim secara struktural tidak mungkin tersimpan.
+
+## D-04: Tambahan di luar daftar tabel awal
+- Tanggal/jam: 2026-12-05
+- Modul: skema
+- Masalah: `inventory.location_id` dan `pos_transactions.outlet_id` butuh tabel acuan; command center perlu membedakan gudang/hub/outlet.
+- Keputusan: Tabel `locations(type, region_code)`. Enum disimpan sebagai string + CHECK, bukan Postgres ENUM (tanpa Alembic, ALTER TYPE repot). `scan_events.serial_code` sengaja TANPA FK supaya scan serial palsu tetap tercatat sebagai bukti. Status order ditambah `NEEDS_COMPENSATION` untuk split-brain POS. Kolom tambahan: `scan_events.region_code/reason`, `orders.note`.
+- Trade-off / risiko: `scan_events` bisa berisi kode yang tidak ada di `serial_units`; itu disengaja.
+
+## D-05: Atomic UPDATE, bukan SELECT FOR UPDATE, untuk reservasi stok
+- Tanggal/jam: 2026-12-05
+- Modul: stock
+- Masalah: 50 pembeli rebutan 10 unit; stok tidak boleh terjual lebih dari yang ada.
+- Opsi yang dipertimbangkan: (a) SELECT FOR UPDATE lalu cek lalu UPDATE; (b) satu `UPDATE ... WHERE on_hand - reserved - quarantine >= :qty`; (c) lock Redis.
+- Keputusan: (b). `rowcount == 0` berarti stok tidak cukup.
+- Alasan: Cek dan ubah terjadi dalam satu statement, tidak ada celah di antara baca dan tulis. Satu round-trip, lock baris dipegang paling singkat, dan tidak butuh komponen baru.
+- Trade-off / risiko: Aturan bisnis yang kompleks (mis. pilih lokasi terbaik) tidak muat di satu WHERE; untuk itu perlu SELECT FOR UPDATE. Baris "panas" (SKU laris di satu lokasi) tetap antre, kapasitasnya terbatas oleh throughput satu baris.
+- Dampak ke metrik bisnis: Oversell = 0; tidak ada refund/kompensasi akibat stok fiktif.
+
+## D-06: Idempotensi order lewat INSERT ... ON CONFLICT DO NOTHING
+- Tanggal/jam: 2026-12-05
+- Modul: stock
+- Masalah: Klien mengirim ulang request (timeout, double-click). Cek-lalu-insert akan lolos dua kali kalau serentak.
+- Keputusan: `INSERT ... ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`. Kalau tidak ada baris kembali, order sudah ada; kembalikan yang lama (HTTP 200, bukan 201).
+- Alasan: Unique index membuat request kedua menunggu transaksi pertama selesai, jadi tidak ada order ganda dan reservasi hanya naik sekali. Dibuktikan oleh test 20 request paralel.
+- Trade-off / risiko: Key yang sama dengan isi request berbeda tetap mengembalikan order lama (tidak dibandingkan). Untuk production, simpan hash body dan tolak jika beda.
+
+## D-07: Order multi-item all-or-nothing, dan lock order untuk transisi
+- Tanggal/jam: 2026-12-05
+- Modul: stock
+- Keputusan: Seluruh order dibuat dalam satu transaksi; jika satu item gagal, rollback membatalkan order dan reservasi item lain. Item diurutkan (sku, lokasi) sebelum direservasi supaya dua order tidak saling tunggu melingkar (deadlock). Transisi status memakai `SELECT FOR UPDATE` pada baris order: dua cancel serentak bergiliran, yang kedua melihat CANCELLED dan ditolak, jadi reservasi tidak dilepas dua kali.
+- Alasan: Di sini FOR UPDATE dipakai karena yang dijaga adalah state machine order (baca status lalu putuskan), bukan sekadar angka stok.
+- Trade-off / risiko: Reservasi dibuat saat order CREATED (bukan saat PAID); order yang tidak dibayar menahan stok sampai expired (TTL 15 menit, `expire_stale_orders`, tanpa scheduler).
+
+## D-08: Hasil test race condition
+- Tanggal/jam: 2026-12-05
+- Modul: stock (tests/test_stock_race.py)
+- Hasil: 50 thread (session terpisah) rebutan stok 10 -> tepat 10 sukses, 40 ditolak, reserved=10, ATP=0. 20 request key sama -> 1 order, reserved naik 1. Cancel 2x (berurutan dan paralel) -> reservasi dilepas sekali. Expired melepas reservasi. Order multi-item atomik. Fulfill mengurangi on_hand dan reserved.
+- Bug ditemukan: tidak ada bug di kode stok pada run pertama. Satu kegagalan berasal dari helper test (filter per lokasi tidak cukup saat ada dua SKU), sudah diperbaiki. Suite dijalankan 3x berturut-turut untuk memastikan tidak flaky.
+
+## D-09: Cascade status dari pallet/karton ke anak, hanya untuk anak yang statusnya sama
+- Tanggal/jam: 2026-12-05
+- Modul: serial
+- Masalah: Gudang tidak mungkin memindai 10.000 unit satu per satu saat satu pallet keluar.
+- Opsi yang dipertimbangkan: scan semua unit; cascade ke seluruh keturunan tanpa syarat; cascade hanya ke anak yang statusnya sama dengan induk.
+- Keputusan: Scan pallet/karton memindahkan semua keturunannya dalam satu transaksi (recursive CTE + satu UPDATE), tapi hanya anak yang statusnya masih sama dengan induk sebelum transisi.
+- Alasan: Satu scan = satu pergerakan fisik. Anak yang sudah lebih maju (karton dibuka, unit dijual eceran) tidak ditarik mundur atau dimajukan paksa.
+- Trade-off / risiko: Hologram unit ikut "dikirim" walau belum benar-benar dipindai satu per satu; kalau isi karton ditukar/dibuka, status unit bisa tidak mencerminkan fisik. Mitigasi: scan unit saat kasir (SOLD) tetap menjadi bukti per unit.
+- Dampak ke metrik bisnis: Scan per pallet 1 aksi, bukan ribuan; biaya operasional gudang turun.
+
+## D-10: Threshold anomali
+- Tanggal/jam: 2026-12-05
+- Modul: serial/anomaly
+- Keputusan: Semua di `app/serial/anomaly_config.py`. Kecepatan maks 120 km/jam; jarak minimum 5 km (di bawahnya dianggap noise GPS); scan berulang > 5x dalam 24 jam; gray-market = region scan berbeda dari `region_code` distributor.
+- Alasan: 120 km/jam kira-kira kecepatan darat realistis. Kurang dari 5 km sering hanya akurasi GPS. Konsumen wajar scan beberapa kali (cek, klaim, tunjuk ke teman).
+- Trade-off / risiko (false positive): Konsumen bepergian naik pesawat membawa produk (Jakarta-Surabaya 1,5 jam = ~440 km/jam) akan terflag. Pembeli yang sama scan di dua kota karena dua perangkat/GPS meleset juga. Hasilnya hanya MENCURIGAKAN (peringatan), tidak memblokir klaim. Gray-market: distributor lintas wilayah yang sah (mutasi stok resmi) akan terflag sampai ada izin lintas wilayah.
+- Dampak ke metrik bisnis: false-positive rate perlu dipantau; threshold dapat dituning tanpa mengubah kode.
+
+## D-11: Tanda tangan QR diverifikasi sebelum menyentuh DB
+- Tanggal/jam: 2026-12-05
+- Modul: serial
+- Keputusan: QR = `kode.hmac16` (HMAC-SHA256, 16 hex, secret dari env, `compare_digest`). QR dengan tanda tangan salah ditolak tanpa query dan tanpa scan_event.
+- Alasan: Kode yang dikarang tidak bisa lolos tanpa secret, dan penyerang tidak bisa membanjiri tabel `scan_events` dengan sampah. Kode bertanda tangan sah tapi tidak terdaftar (mis. kebocoran secret atau serial dari batch yang dihapus) justru dicatat sebagai UNKNOWN karena itu sinyal serius.
+- Trade-off / risiko: Percobaan QR palsu murni tidak terekam (tidak ada jejak statistik pemalsu). Satu secret global: kalau bocor, semua QR bisa dipalsukan; perlu rotasi kunci (ditunda).
+
+## D-12: Anomali tidak menolak transisi fisik
+- Tanggal/jam: 2026-12-05
+- Modul: serial
+- Keputusan: Pada `/scan` (petugas), anomali hanya menandai event SUSPICIOUS; transisi tetap berjalan. Pada `/verify` (konsumen), anomali mengubah vonis jadi MENCURIGAKAN.
+- Alasan: Barang fisik sudah berpindah; menolak mencatat membuat data menyimpang dari kenyataan. Yang dijaga adalah urutan status (REJECTED), bukan lokasi.
+- Trade-off / risiko: Leakage report bergantung pada scan per unit; unit yang tidak pernah discan tidak punya bukti lokasi, sehingga penyebutnya hanya unit yang sudah discan.
+
+## D-13: Kasir menang (cashier wins) pada split-brain
+- Tanggal/jam: 2026-12-05
+- Modul: pos
+- Masalah: Gerai offline menjual unit terakhir; server yang tidak tahu itu menerima order online untuk unit yang sama.
+- Opsi yang dipertimbangkan: (a) kasir menang, order online dikompensasi; (b) siapa yang tiba di server lebih dulu menang; (c) tolak transaksi offline kalau stok tidak cukup.
+- Keputusan: (a). Transaksi POS tidak pernah ditolak karena stok. Stok bebas (ATP) dipakai dulu; kalau kurang, reservasi online dilepas dan order-nya jadi `NEEDS_COMPENSATION`. Order yang belum dibayar dikorbankan lebih dulu, lalu yang sudah dibayar (terbaru dulu).
+- Alasan: Barang sudah keluar dari rak dan uangnya sudah diterima; menolak berarti sistem berbohong soal kenyataan. (b) membuat hasilnya tergantung kualitas sinyal gerai. (c) mustahil karena pembeli sudah pergi membawa barang.
+- Trade-off / risiko: Pelanggan online bisa kecewa setelah membayar; butuh proses kompensasi (refund / ambil dari lokasi lain / backorder). Saat ini hanya refund (NEEDS_COMPENSATION -> CANCELLED); re-alokasi otomatis ditunda. Mitigasi di desain: safety buffer stok online per gerai.
+- Dampak ke metrik bisnis: conflict rate, waktu resolusi kompensasi, biaya kompensasi.
+
+## D-14: Idempotensi sync dan atomisitas per transaksi
+- Tanggal/jam: 2026-12-05
+- Modul: pos
+- Keputusan: `client_txn_id` (UUID dari kasir) UNIQUE + `INSERT ... ON CONFLICT DO NOTHING`; konflik = DUPLICATE tanpa efek samping. Tiap transaksi di batch punya transaksi DB sendiri: gagal di tengah -> rollback transaksi itu saja (termasuk baris `pos_transactions`, jadi kasir bisa kirim ulang), yang lain tetap diproses. Respons per transaksi: APPLIED / DUPLICATE / CONFLICT / FAILED.
+- Alasan: Sinyal gerai putus-nyambung, jadi kirim ulang adalah kejadian normal, bukan pengecualian. Dibuktikan test: batch yang sama 2x -> stok berkurang sekali; 10 sync paralel dengan transaksi sama -> 1 APPLIED, 9 DUPLICATE.
+- Trade-off / risiko: Dua status di luar daftar assignment (FAILED = error tak terduga, dapat dicoba ulang). Transaksi di batch tidak dijamin urut waktu; stok dikurangi sesuai urutan kedatangan, bukan `occurred_at`.
+
+## D-15: Masalah serial saat checkout tidak menolak penjualan
+- Tanggal/jam: 2026-12-05
+- Modul: pos/serial
+- Keputusan: Serial yang QR-nya palsu, tidak terdaftar, atau statusnya tidak bisa menjadi SOLD (mis. sudah SOLD) tetap membuat stok berkurang, tapi transaksi di-flag CONFLICT dengan catatan di `pos_transactions.conflict_note`; scan REJECTED/UNKNOWN tercatat di `scan_events`.
+- Alasan: Sama dengan D-13: barang fisik sudah terjual. Yang bisa kita lakukan adalah menandai untuk investigasi (indikasi serial dijual dua kali atau stiker palsu).
+- Trade-off / risiko: Sale dengan stiker palsu tetap lolos; hanya terdeteksi setelahnya.
+- Catatan: `occurred_at` naif dianggap UTC; kasir wajib kirim zona waktu.
+
+## D-16: Bug yang ditemukan saat menulis test POS
+- Tanggal/jam: 2026-12-05
+- Modul: tests/test_pos_sync.py
+- Hasil: 11 test. Kegagalan pertama berasal dari assertion test yang saling bertentangan (kode benar). Review ulang menemukan test rollback awalnya tidak membuktikan apa-apa: SKU yang meledak diurutkan lebih dulu sehingga error terjadi sebelum ada perubahan stok; diperbaiki dengan SKU `ZZZ-BROKEN` supaya pengurangan stok sudah terjadi sebelum error.
+- Edge case yang sengaja dicakup: pembatalan order yang sudah NEEDS_COMPENSATION tidak boleh melepas reservasi dua kali (reserved tidak jadi -1).
+
 ## Ditunda (ide bagus tapi di luar scope assignment)
 - Alembic migration untuk perubahan skema di production.
+- Idempotency key: simpan hash body dan tolak jika key sama tapi isi beda.
+- Scheduler untuk `expire_stale_orders` (sekarang dipanggil manual via endpoint admin).
+- Reservasi di PAID (bukan CREATED) untuk mengurangi stok tertahan oleh order tak dibayar.
+- Rotasi kunci signature (versi key di dalam QR).
+- Rate limit per perangkat/IP di `/verify` dan izin lintas wilayah resmi untuk distributor.
+- Re-alokasi otomatis order NEEDS_COMPENSATION dari lokasi lain / backorder.
+- Safety buffer: porsi stok per gerai yang tidak boleh dijual online.
+- Urutan pemrosesan sync berdasarkan `occurred_at`.

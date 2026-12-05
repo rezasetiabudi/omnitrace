@@ -1,3 +1,209 @@
-# Skema tabel diisi di Prompt 1. File ini harus di-import sebelum
-# Base.metadata.create_all() supaya semua tabel terdaftar.
-from app.db import Base  # noqa: F401
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def enum_check(column: str, values: tuple[str, ...]) -> CheckConstraint:
+    # String + CHECK, bukan Postgres ENUM: tanpa Alembic, ALTER TYPE repot;
+    # CHECK gampang diubah dan tetap menolak nilai ngawur di level DB.
+    allowed = ", ".join(f"'{v}'" for v in values)
+    return CheckConstraint(f"{column} IN ({allowed})", name=f"ck_{column}")
+
+
+SERIAL_LEVELS = ("UNIT", "CARTON", "PALLET")
+SERIAL_STATUSES = ("PRODUCED", "IN_WAREHOUSE", "DISTRIBUTED", "SOLD", "CLAIMED")
+SCAN_SOURCES = ("FACTORY", "WAREHOUSE", "DISTRIBUTOR", "CASHIER", "CONSUMER")
+SCAN_RESULTS = ("ACCEPTED", "REJECTED", "SUSPICIOUS", "UNKNOWN")
+LOCATION_TYPES = ("WAREHOUSE", "HUB", "OUTLET")
+ORDER_CHANNELS = ("D2C", "MARKETPLACE", "POS")
+ORDER_STATUSES = (
+    "CREATED",
+    "PAID",
+    "ALLOCATED",
+    "FULFILLED",
+    "CANCELLED",
+    "EXPIRED",
+    "NEEDS_COMPENSATION",
+)
+
+
+class Batch(Base):
+    __tablename__ = "batches"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    sku: Mapped[str] = mapped_column(String(40))
+    produced_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    mfg_location: Mapped[str] = mapped_column(String(100))
+
+
+class Distributor(Base):
+    __tablename__ = "distributors"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    region_code: Mapped[str] = mapped_column(String(20))
+
+
+class Location(Base):
+    __tablename__ = "locations"
+    __table_args__ = (enum_check("type", LOCATION_TYPES),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    type: Mapped[str] = mapped_column(String(20))
+    region_code: Mapped[str] = mapped_column(String(20))
+
+
+class SerialUnit(Base):
+    __tablename__ = "serial_units"
+    __table_args__ = (
+        enum_check("level", SERIAL_LEVELS),
+        enum_check("status", SERIAL_STATUSES),
+    )
+
+    code: Mapped[str] = mapped_column(String(64), primary_key=True)
+    level: Mapped[str] = mapped_column(String(10))
+    parent_code: Mapped[str | None] = mapped_column(
+        ForeignKey("serial_units.code"), index=True
+    )
+    batch_id: Mapped[str] = mapped_column(ForeignKey("batches.id"))
+    status: Mapped[str] = mapped_column(String(20), default="PRODUCED")
+    allocated_distributor_id: Mapped[int | None] = mapped_column(
+        ForeignKey("distributors.id")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class ScanEvent(Base):
+    __tablename__ = "scan_events"
+    __table_args__ = (
+        enum_check("source", SCAN_SOURCES),
+        enum_check("result", SCAN_RESULTS),
+        Index("ix_scan_serial_time", "serial_code", "scanned_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    # Sengaja tanpa FK: scan serial palsu (tidak ada di serial_units)
+    # justru bukti counterfeit dan harus tetap tercatat.
+    serial_code: Mapped[str] = mapped_column(String(64))
+    scanned_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    lat: Mapped[float | None] = mapped_column(Float)
+    lng: Mapped[float | None] = mapped_column(Float)
+    region_code: Mapped[str | None] = mapped_column(String(20))
+    source: Mapped[str] = mapped_column(String(20))
+    actor: Mapped[str | None] = mapped_column(String(100))
+    result: Mapped[str] = mapped_column(String(20))
+    reason: Mapped[str | None] = mapped_column(String(200))
+
+
+class Inventory(Base):
+    __tablename__ = "inventory"
+    __table_args__ = (
+        UniqueConstraint("sku", "location_id", name="uq_inventory_sku_loc"),
+        CheckConstraint(
+            "on_hand >= 0 AND reserved >= 0 AND quarantine >= 0",
+            name="ck_inventory_non_negative",
+        ),
+        CheckConstraint(
+            "reserved + quarantine <= on_hand",
+            name="ck_inventory_not_overcommitted",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sku: Mapped[str] = mapped_column(String(40))
+    location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"))
+    on_hand: Mapped[int] = mapped_column(Integer, default=0)
+    reserved: Mapped[int] = mapped_column(Integer, default=0)
+    quarantine: Mapped[int] = mapped_column(Integer, default=0)
+    min_stock: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    __table_args__ = (
+        enum_check("channel", ORDER_CHANNELS),
+        enum_check("status", ORDER_STATUSES),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    channel: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20), default="CREATED")
+    idempotency_key: Mapped[str] = mapped_column(String(100), unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    note: Mapped[str | None] = mapped_column(String(200))
+    items: Mapped[list["OrderItem"]] = relationship(
+        lazy="selectin", order_by="OrderItem.id"
+    )
+
+
+class OrderItem(Base):
+    __tablename__ = "order_items"
+    __table_args__ = (CheckConstraint("qty > 0", name="ck_order_item_qty"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("orders.id"), index=True
+    )
+    sku: Mapped[str] = mapped_column(String(40))
+    location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"))
+    qty: Mapped[int] = mapped_column(Integer)
+
+
+class PosTransaction(Base):
+    __tablename__ = "pos_transactions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # UNIQUE = kunci idempotensi sync: kirim ulang batch tidak dobel.
+    client_txn_id: Mapped[str] = mapped_column(String(64), unique=True)
+    outlet_id: Mapped[int] = mapped_column(ForeignKey("locations.id"))
+    items: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    synced_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    conflict_flag: Mapped[bool] = mapped_column(Boolean, default=False)
+    conflict_note: Mapped[str | None] = mapped_column(String(500))
+
+
+class LoyaltyClaim(Base):
+    __tablename__ = "loyalty_claims"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # UNIQUE = satu serial hanya bisa diklaim sekali, walau 2 request serentak.
+    serial_code: Mapped[str] = mapped_column(
+        ForeignKey("serial_units.code"), unique=True
+    )
+    account_id: Mapped[str] = mapped_column(String(100))
+    claimed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )

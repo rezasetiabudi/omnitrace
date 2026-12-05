@@ -1,12 +1,17 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app import models  # noqa: F401  (registrasi tabel ke Base.metadata)
 from app.db import Base, engine, get_db
+from app.errors import DomainError
+from app.pos.router import router as pos_router
+from app.serial.router import router as serial_router
+from app.stock.router import router as stock_router
 
 
 @asynccontextmanager
@@ -21,6 +26,19 @@ app = FastAPI(
     description="Satu kode, satu unit, dari pabrik sampai konsumen.",
     lifespan=lifespan,
 )
+
+
+app.include_router(stock_router)
+app.include_router(serial_router)
+app.include_router(pos_router)
+
+
+@app.exception_handler(DomainError)
+def domain_error_handler(_: Request, exc: DomainError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": exc.code, "detail": str(exc)},
+    )
 
 
 @app.get("/health")

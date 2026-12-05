@@ -1,0 +1,197 @@
+"""Business logic stok & order. Tidak tahu apa-apa soal HTTP."""
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy.orm import Session
+
+from app.errors import InvalidTransition, NotFound, OrderExpired, OutOfStock
+from app.models import Inventory, Order
+from app.stock import repository as repo
+
+ORDER_TTL = timedelta(minutes=15)
+
+# Tabel transisi yang diizinkan. Selain ini = ditolak.
+ORDER_TRANSITIONS: dict[str, set[str]] = {
+    "CREATED": {"PAID", "CANCELLED", "EXPIRED"},
+    "PAID": {"ALLOCATED", "CANCELLED"},
+    "ALLOCATED": {"FULFILLED", "CANCELLED"},
+    # Dikalahkan penjualan POS; reservasi sudah dilepas. Diselesaikan manual:
+    # refund (CANCELLED). Re-alokasi/backorder = ditunda.
+    "NEEDS_COMPENSATION": {"CANCELLED"},
+    "FULFILLED": set(),
+    "CANCELLED": set(),
+    "EXPIRED": set(),
+}
+# Status yang melepas reservasi saat dimasuki.
+RELEASING = {"CANCELLED", "EXPIRED"}
+
+
+@dataclass(frozen=True)
+class ItemRequest:
+    sku: str
+    location_id: int
+    qty: int
+
+
+def available_to_promise(inv: Inventory) -> int:
+    return inv.on_hand - inv.reserved - inv.quarantine
+
+
+def get_stock(db: Session, sku: str) -> list[Inventory]:
+    rows = repo.list_inventory(db, sku)
+    if not rows:
+        raise NotFound(f"SKU {sku} tidak ditemukan")
+    return rows
+
+
+def create_order(
+    db: Session,
+    idempotency_key: str,
+    channel: str,
+    items: list[ItemRequest],
+) -> tuple[Order, bool]:
+    """Return (order, created). created=False kalau key sudah pernah dipakai."""
+    expires_at = datetime.now(timezone.utc) + ORDER_TTL
+    try:
+        order_id = repo.insert_order_if_new(
+            db, idempotency_key, channel, expires_at
+        )
+        if order_id is None:
+            db.rollback()
+            existing = repo.get_order_by_key(db, idempotency_key)
+            assert existing is not None
+            return existing, False
+
+        # Urutan tetap (sku, lokasi) supaya dua order multi-item tidak
+        # saling menunggu secara melingkar (deadlock).
+        for item in sorted(items, key=lambda i: (i.sku, i.location_id)):
+            if not repo.try_reserve(db, item.sku, item.location_id, item.qty):
+                raise OutOfStock(
+                    f"Stok {item.sku} di lokasi {item.location_id} tidak cukup"
+                )
+            repo.add_order_item(
+                db, order_id, item.sku, item.location_id, item.qty
+            )
+        db.commit()
+    except Exception:
+        # Rollback membatalkan order + semua reservasi item sebelumnya.
+        db.rollback()
+        raise
+    return repo.get_order(db, order_id), True
+
+
+def transition_order(db: Session, order_id: int, target: str) -> Order:
+    try:
+        # Lock baris order: dua cancel serentak jadi bergiliran, yang kedua
+        # melihat status CANCELLED dan ditolak, jadi reservasi tidak dilepas 2x.
+        order = repo.get_order(db, order_id, for_update=True)
+        if order is None:
+            raise NotFound(f"Order {order_id} tidak ditemukan")
+        if target not in ORDER_TRANSITIONS[order.status]:
+            raise InvalidTransition(f"{order.status} -> {target} tidak diizinkan")
+        if (
+            target == "PAID"
+            and order.expires_at <= datetime.now(timezone.utc)
+        ):
+            raise OrderExpired("Order sudah melewati batas waktu bayar")
+
+        if target in RELEASING and order.status != "NEEDS_COMPENSATION":
+            # Dari NEEDS_COMPENSATION reservasi sudah dilepas; jangan dilepas 2x.
+            _release_items(db, order)
+        elif target == "FULFILLED":
+            _consume_items(db, order)
+        order.status = target
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return order
+
+
+def _release_items(db: Session, order: Order) -> None:
+    for item in order.items:
+        if not repo.release_reservation(
+            db, item.sku, item.location_id, item.qty
+        ):
+            raise RuntimeError(f"Reservasi order {order.id} tidak konsisten")
+
+
+def _consume_items(db: Session, order: Order) -> None:
+    for item in order.items:
+        if not repo.consume_reservation(
+            db, item.sku, item.location_id, item.qty
+        ):
+            raise RuntimeError(f"Reservasi order {order.id} tidak konsisten")
+
+
+def expire_stale_orders(db: Session, now: datetime | None = None) -> int:
+    now = now or datetime.now(timezone.utc)
+    expired = 0
+    for order_id in repo.find_stale_order_ids(db, now):
+        try:
+            transition_order(db, order_id, "EXPIRED")
+            expired += 1
+        except InvalidTransition:
+            # Order berubah status di antara SELECT dan lock (mis. baru dibayar).
+            continue
+    return expired
+
+
+def quarantine(db: Session, sku: str, location_id: int, qty: int) -> None:
+    if not repo.add_quarantine(db, sku, location_id, qty):
+        db.rollback()
+        raise OutOfStock("Stok available tidak cukup untuk dikarantina")
+    db.commit()
+
+
+def release_quarantine(
+    db: Session, sku: str, location_id: int, qty: int
+) -> None:
+    if not repo.remove_quarantine(db, sku, location_id, qty):
+        db.rollback()
+        raise InvalidTransition("Jumlah karantina lebih kecil dari permintaan")
+    db.commit()
+
+
+def record_physical_sale(
+    db: Session, sku: str, location_id: int, qty: int, reason: str
+) -> str | None:
+    """Catat barang fisik yang sudah keluar dari rak. TIDAK commit.
+
+    Urutan sumber barang: stok bebas (ATP) dulu; kalau kurang, ambil dari
+    reservasi online (yang belum bayar dikorbankan lebih dulu) dan tandai
+    order-nya NEEDS_COMPENSATION. Return catatan konflik, atau None kalau bersih.
+    """
+    inv = repo.lock_inventory(db, sku, location_id)
+    if inv is None:
+        return f"{sku}: tidak ada stok terdaftar di outlet {location_id}"
+
+    notes: list[str] = []
+    if qty > inv.on_hand:
+        notes.append(f"{sku}: stok sistem {inv.on_hand} < terjual {qty}")
+
+    to_free = min(max(qty - available_to_promise(inv), 0), inv.reserved)
+    if to_free > 0:
+        freed, victims = 0, []
+        for order in repo.find_reserving_orders(db, sku, location_id):
+            if freed >= to_free:
+                break
+            freed += sum(
+                i.qty for i in order.items
+                if i.sku == sku and i.location_id == location_id
+            )
+            _release_items(db, order)
+            order.status = "NEEDS_COMPENSATION"
+            order.note = reason
+            victims.append(order.id)
+        if freed < to_free:
+            raise RuntimeError(f"Reservasi {sku} tidak cocok dengan order aktif")
+        notes.append(f"{sku}: order online {victims} perlu kompensasi")
+
+    repo.apply_physical_sale(db, sku, location_id, qty)
+    return "; ".join(notes) or None
+
+
+def orders_needing_compensation(db: Session) -> list[Order]:
+    return repo.list_orders_by_status(db, "NEEDS_COMPENSATION")
