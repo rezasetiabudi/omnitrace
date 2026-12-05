@@ -1,9 +1,9 @@
-"""Akses data stok & order. Semua perubahan stok = satu UPDATE atomic.
+"""Stock & order data access. Every stock change = one atomic UPDATE.
 
-Pola: UPDATE ... WHERE <syarat cukup>. Di Postgres, dua UPDATE ke baris yang
-sama dieksekusi bergiliran (row lock), dan yang kedua mengevaluasi ulang
-WHERE terhadap nilai terbaru. Jadi syarat "stok cukup" dicek dan diubah
-dalam satu langkah, tidak ada celah di antara baca dan tulis.
+Pattern: UPDATE ... WHERE <sufficient condition>. In Postgres, two UPDATEs on the same
+row run one after the other (row lock), and the second re-evaluates
+the WHERE against the latest value. So the "enough stock" condition is checked and changed
+in a single step, with no gap between read and write.
 """
 
 from datetime import datetime
@@ -62,7 +62,7 @@ def release_reservation(
 def consume_reservation(
     db: Session, sku: str, location_id: int, qty: int
 ) -> bool:
-    # Barang keluar gudang: stok fisik dan reservasi turun bersamaan.
+    # Goods leave the warehouse: physical stock and the reservation drop together.
     return _update_inventory(
         db, sku, location_id, Inventory.reserved >= qty,
         on_hand=Inventory.on_hand - qty,
@@ -71,8 +71,8 @@ def consume_reservation(
 
 
 def add_quarantine(db: Session, sku: str, location_id: int, qty: int) -> bool:
-    # Hanya stok yang masih available (ATP) yang boleh dikarantina;
-    # stok yang sudah dipesan tidak ditarik diam-diam dari pembeli.
+    # Only stock that is still available (ATP) may be quarantined;
+    # stock already ordered is never silently pulled from a buyer.
     return _update_inventory(
         db, sku, location_id, AVAILABLE >= qty,
         quarantine=Inventory.quarantine + qty,
@@ -91,10 +91,10 @@ def remove_quarantine(
 def insert_order_if_new(
     db: Session, idempotency_key: str, channel: str, expires_at: datetime
 ) -> int | None:
-    """Return id order baru, atau None kalau key sudah pernah dipakai.
+    """Return the new order id, or None if the key was already used.
 
-    ON CONFLICT DO NOTHING: request kedua dengan key sama menunggu
-    transaksi pertama selesai (unique index), lalu tidak menyisipkan apa-apa.
+    ON CONFLICT DO NOTHING: a second request with the same key waits for
+    the first transaction to finish (unique index), then inserts nothing.
     """
     stmt = (
         insert(Order)
@@ -152,11 +152,11 @@ def lock_inventory(db: Session, sku: str, location_id: int) -> Inventory | None:
 
 
 def apply_physical_sale(db: Session, sku: str, location_id: int, qty: int) -> None:
-    """Kurangi stok fisik. Kasir adalah fakta: tidak pernah ditolak karena stok.
+    """Reduce physical stock. The cashier is fact: never rejected because of stock.
 
-    on_hand dijepit di 0 (CHECK melarang negatif), karantina dijepit supaya
-    reserved + quarantine <= on_hand tetap terpenuhi. Reservasi yang tersisa
-    sudah dilepas lebih dulu oleh pemanggil (lihat service.record_physical_sale).
+    on_hand is clamped at 0 (CHECK forbids negatives), quarantine is clamped so that
+    reserved + quarantine <= on_hand still holds. Any remaining reservation
+    was already released by the caller (see service.record_physical_sale).
     """
     result = db.execute(
         text(
@@ -174,7 +174,7 @@ def apply_physical_sale(db: Session, sku: str, location_id: int, qty: int) -> No
         raise RuntimeError("Stok tidak konsisten setelah pelepasan reservasi")
 
 
-# Order yang belum dibayar dikorbankan lebih dulu, lalu yang sudah dibayar.
+# Unpaid orders are sacrificed first, then paid ones.
 _VICTIM_PRIORITY = case(
     (Order.status == "CREATED", 0),
     (Order.status == "PAID", 1),

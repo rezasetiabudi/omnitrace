@@ -139,6 +139,23 @@ Format tiap entri:
 - Hasil: 11 test. Kegagalan pertama berasal dari assertion test yang saling bertentangan (kode benar). Review ulang menemukan test rollback awalnya tidak membuktikan apa-apa: SKU yang meledak diurutkan lebih dulu sehingga error terjadi sebelum ada perubahan stok; diperbaiki dengan SKU `ZZZ-BROKEN` supaya pengurangan stok sudah terjadi sebelum error.
 - Edge case yang sengaja dicakup: pembatalan order yang sudah NEEDS_COMPENSATION tidak boleh melepas reservasi dua kali (reserved tidak jadi -1).
 
+## D-17: Command center, Days of Inventory dan threshold alert
+- Tanggal/jam: 2026-12-05
+- Modul: command_center
+- Masalah: Tim supply chain butuh satu tampilan stok di gudang, hub, dan rak toko, plus peringatan sebelum stok habis.
+- Keputusan: `GET /command-center/stock` menggabungkan stok per lokasi, total per SKU, alert, dan anomali distribusi (anomali terbaru + leakage tiap distributor). DOI = `on_hand / rata-rata penjualan harian 7 hari`. Penjualan = transaksi POS + order online FULFILLED. Alert `LOW_DAYS_OF_INVENTORY` kalau DOI < 7 hari; alert `BELOW_MIN_STOCK` kalau **ATP** < `min_stock`. Threshold di `app/command_center/config.py`.
+- Alasan: 7 hari = kira-kira satu siklus pengisian ulang gerai. ATP dipakai (bukan on_hand) untuk min_stock karena stok yang sudah dipesan online praktis sudah bukan milik rak. Tanpa penjualan, DOI = null dan tidak diberi alert, karena membagi nol bukan "aman".
+- Trade-off / risiko: Order online tidak punya `fulfilled_at`, jadi `created_at` dipakai sebagai pendekatan waktu penjualan. Rata-rata 7 hari menyesatkan saat promo/musiman. Query dihitung saat request (tanpa cache); cukup untuk prototipe, di skala besar butuh tabel agregat harian.
+- Dampak ke metrik bisnis: stockout rate dan lead time pengisian ulang.
+
+## D-18: Temuan dari demo, kelemahan yang diakui
+- Tanggal/jam: 2026-12-05
+- Modul: serial/anomaly, scripts/demo.py
+- Temuan 1: `region_code` pada scan dikirim oleh klien, bukan diturunkan server dari lat/lng. Pemalsu bisa mengirim region yang "benar". Untuk production, region harus diturunkan dari geofence di server.
+- Temuan 2: Leakage report menghitung setiap scan di luar wilayah sebagai kebocoran, jadi sampel kecil sangat berisik (1 unit discan di luar wilayah = 100%). Perlu ambang sampel minimum sebelum persentase ditampilkan.
+- Temuan 3: Konsumen yang membawa produk ke kota lain (mudik, pindah) juga dihitung bocor (lihat false positive di D-10).
+- Keputusan: Tidak diperbaiki sekarang; dicatat di Ditunda dan harus disebut jujur di PRODUCT_DEFENSE.md.
+
 ## Ditunda (ide bagus tapi di luar scope assignment)
 - Alembic migration untuk perubahan skema di production.
 - Idempotency key: simpan hash body dan tolak jika key sama tapi isi beda.
@@ -149,3 +166,7 @@ Format tiap entri:
 - Re-alokasi otomatis order NEEDS_COMPENSATION dari lokasi lain / backorder.
 - Safety buffer: porsi stok per gerai yang tidak boleh dijual online.
 - Urutan pemrosesan sync berdasarkan `occurred_at`.
+- Turunkan region dari lat/lng di server (geofence), bukan dari klien.
+- Ambang sampel minimum di leakage report (mis. >= 30 unit sebelum persen ditampilkan).
+- Tabel agregat penjualan harian untuk command center (menggantikan query langsung).
+- Endpoint klaim loyalty (hanya status SOLD, 1 serial 1 klaim).

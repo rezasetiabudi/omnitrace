@@ -1,8 +1,8 @@
-"""Sinkronisasi transaksi POS offline.
+"""Offline POS transaction sync.
 
-Prinsip: penjualan fisik adalah fakta. Transaksi offline tidak pernah ditolak
-karena stok. Kalau stok sistem kurang (order online sudah mengambilnya),
-transaksi tetap dicatat, di-flag, dan order online yang kalah ditandai
+Principle: a physical sale is a fact. Offline transactions are never rejected
+because of stock. If system stock is short (an online order already took it),
+the transaction is still recorded and flagged, and the losing online order is marked
 NEEDS_COMPENSATION.
 """
 
@@ -36,7 +36,7 @@ def sync_batch(db: Session, outlet_id: int, txns: list[PosTxn]) -> list[dict]:
     outlet = repo.get_outlet(db, outlet_id)
     if outlet is None:
         raise NotFound(f"Outlet {outlet_id} tidak ditemukan")
-    # Satu transaksi gagal tidak menggagalkan yang lain di batch.
+    # One failed transaction does not fail the others in the batch.
     return [_process(db, outlet, txn) for txn in txns]
 
 
@@ -56,7 +56,7 @@ def _process(db: Session, outlet, txn: PosTxn) -> dict:
 
         notes: list[str] = []
         reason = f"Dikalahkan penjualan POS {txn.client_txn_id}"
-        # Urut per SKU supaya dua transaksi serentak mengunci baris dengan urutan sama.
+        # Sorted by SKU so concurrent transactions lock rows in the same order.
         for item in sorted(txn.items, key=lambda i: i.sku):
             note = stock_service.record_physical_sale(
                 db, item.sku, outlet.id, item.qty, reason
@@ -78,8 +78,8 @@ def _process(db: Session, outlet, txn: PosTxn) -> dict:
             repo.mark_conflict(db, txn_id, " | ".join(notes))
         db.commit()
     except Exception as exc:
-        # Rollback seluruh transaksi ini: client_txn_id ikut batal, jadi kasir
-        # aman mengirim ulang nanti.
+        # Roll back this whole transaction: client_txn_id is undone too, so the
+        # cashier can safely resend it later.
         db.rollback()
         return {"client_txn_id": txn.client_txn_id, "status": "FAILED", "error": str(exc)}
 

@@ -1,4 +1,4 @@
-"""Business logic serialisasi hologram & state machine. Tanpa HTTP."""
+"""Hologram serialization & state machine business logic. No HTTP."""
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -19,7 +19,7 @@ from app.serial import anomaly
 from app.serial import repository as repo
 from app.serial import signing
 
-# Satu arah, tanpa lompat dan tanpa mundur.
+# One direction only: no skipping, no going back.
 SERIAL_TRANSITIONS: dict[str, set[str]] = {
     "PRODUCED": {"IN_WAREHOUSE"},
     "IN_WAREHOUSE": {"DISTRIBUTED"},
@@ -27,7 +27,7 @@ SERIAL_TRANSITIONS: dict[str, set[str]] = {
     "SOLD": {"CLAIMED"},
     "CLAIMED": set(),
 }
-# Status yang sudah "di luar pabrik/gudang": aman kalau dipindai konsumen.
+# Statuses that are already "out of the factory/warehouse": safe for a consumer to scan.
 IN_MARKET = {"DISTRIBUTED", "SOLD", "CLAIMED"}
 
 
@@ -39,7 +39,7 @@ class ScanInput:
     lng: float | None = None
     region_code: str | None = None
     actor: str | None = None
-    scanned_at: datetime | None = None  # operator sync telat; konsumen selalu 'sekarang'
+    scanned_at: datetime | None = None  # operators may sync late; consumers are always 'now'
 
 
 def create_batch(db: Session, batch_id: str, sku: str, mfg_location: str) -> Batch:
@@ -84,12 +84,12 @@ def generate_serials(
                 unit_rows.append(row(f"{carton}-U{u:04d}", "UNIT", carton))
 
     try:
-        # Induk lebih dulu supaya FK parent_code terpenuhi.
+        # Parents first so the parent_code FK is satisfied.
         for rows in (pallet_rows, carton_rows, unit_rows):
             db.execute(insert(SerialUnit), rows)
         db.commit()
     except IntegrityError:
-        # Dua request generate serentak: PK code mencegah serial ganda.
+        # Two concurrent generate requests: the code PK prevents duplicate serials.
         db.rollback()
         raise Conflict(f"Batch {batch_id} sudah punya serial")
     return {
@@ -111,18 +111,18 @@ def transition_serial(
     target_status: str,
     distributor_id: int | None = None,
 ) -> SerialUnit:
-    """Pindahkan status serial (dan keturunannya) lewat scan petugas."""
+    """Move a serial (and its descendants) to a new status via an operator scan."""
     try:
         code = signing.verify(scan.qr)
     except signing.InvalidSignature as exc:
-        raise BadSignature(str(exc))  # tidak menyentuh DB
+        raise BadSignature(str(exc))  # does not touch the DB
 
     if target_status == "DISTRIBUTED":
         if distributor_id is None or repo.get_distributor(db, distributor_id) is None:
             raise BadRequest("DISTRIBUTED wajib menyertakan distributor_id yang valid")
 
     try:
-        # Lock baris serial: dua scan serentak ke serial yang sama bergiliran.
+        # Lock the serial row: two concurrent scans of the same serial take turns.
         unit = repo.get_serial(db, code, for_update=True)
         if unit is None:
             _log(db, scan, code, "UNKNOWN", "Kode valid tapi tidak terdaftar")
@@ -132,12 +132,12 @@ def transition_serial(
         if target_status not in SERIAL_TRANSITIONS[unit.status]:
             reason = f"{unit.status} -> {target_status} tidak diizinkan"
             _log(db, scan, code, "REJECTED", reason)
-            db.commit()  # penolakan tetap jadi bukti audit
+            db.commit()  # the rejection is still kept as audit evidence
             raise InvalidTransition(reason)
 
         now = scan.scanned_at or datetime.now(timezone.utc)
-        # Anomali tidak menolak transisi: barang fisik sudah berpindah tangan,
-        # tapi kejadiannya ditandai SUSPICIOUS untuk ditinjau.
+        # An anomaly does not reject the transition: the physical goods already
+        # changed hands, but the event is flagged SUSPICIOUS for review.
         reasons = anomaly.detect(
             db, unit, scan.lat, scan.lng, scan.region_code, False, now
         )
@@ -164,10 +164,10 @@ def transition_serial(
 
 
 def sell_in_pos(db: Session, scan: ScanInput) -> str | None:
-    """Tandai serial SOLD di dalam transaksi pemanggil (TIDAK commit).
+    """Mark a serial SOLD inside the caller's transaction (does NOT commit).
 
-    Penjualan kasir adalah fakta, jadi masalah serial tidak menolak transaksi;
-    dikembalikan sebagai catatan untuk conflict_note. None = bersih.
+    A cashier sale is a fact, so serial problems do not reject the transaction;
+    they are returned as a note for conflict_note. None = clean.
     """
     try:
         code = signing.verify(scan.qr)
@@ -192,7 +192,7 @@ def sell_in_pos(db: Session, scan: ScanInput) -> str | None:
 
 
 def verify_for_consumer(db: Session, scan: ScanInput) -> dict[str, str]:
-    """Endpoint publik: ASLI / MENCURIGAKAN / TIDAK DIKENAL + alasan."""
+    """Public endpoint: ASLI / MENCURIGAKAN / TIDAK DIKENAL + reason."""
     try:
         code = signing.verify(scan.qr)
     except signing.InvalidSignature:

@@ -1,6 +1,6 @@
-"""Deteksi anomali scan. Fungsi murni + query lewat repository.
+"""Scan anomaly detection. Pure functions + queries through the repository.
 
-Hasil deteksi = daftar alasan (string). Kosong = tidak ada anomali.
+Detection result = a list of reasons (strings). Empty = no anomaly.
 """
 
 from datetime import datetime, timedelta
@@ -29,7 +29,7 @@ def impossible_travel(
     km = haversine_km(prev_lat, prev_lng, lat, lng)
     if km < cfg.MIN_DISTANCE_KM:
         return None
-    # Minimal 1 detik supaya dua scan "bersamaan" tidak membagi dengan nol.
+    # At least 1 second so two "simultaneous" scans never divide by zero.
     hours = max((now - prev_at).total_seconds(), 1.0) / 3600
     speed = km / hours
     if speed <= cfg.MAX_TRAVEL_SPEED_KMH:
@@ -96,7 +96,7 @@ def leakage_report(db: Session, distributor_id: int) -> dict:
         "distributor": distributor.name,
         "region_code": distributor.region_code,
         **counts,
-        # Penyebut = unit yang sudah discan, bukan seluruh alokasi: unit yang
-        # belum pernah discan belum punya bukti lokasi.
+        # Denominator = units already scanned, not the whole allocation: units
+        # never scanned have no location evidence yet.
         "leakage_pct": round(100 * counts["leaked_units"] / scanned, 1) if scanned else 0.0,
     }

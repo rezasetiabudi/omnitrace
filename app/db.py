@@ -5,8 +5,8 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import DATABASE_URL
 
-# pool_pre_ping: koneksi yang putus (mis. Postgres restart) dibuang otomatis
-# daripada bikin request pertama gagal.
+# pool_pre_ping: dropped connections (e.g. Postgres restart) are discarded
+# automatically instead of failing the first request.
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 

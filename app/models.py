@@ -24,8 +24,8 @@ def utcnow() -> datetime:
 
 
 def enum_check(column: str, values: tuple[str, ...]) -> CheckConstraint:
-    # String + CHECK, bukan Postgres ENUM: tanpa Alembic, ALTER TYPE repot;
-    # CHECK gampang diubah dan tetap menolak nilai ngawur di level DB.
+    # String + CHECK instead of a Postgres ENUM: without Alembic, ALTER TYPE is painful;
+    # a CHECK is easy to change and still rejects bad values at the DB level.
     allowed = ", ".join(f"'{v}'" for v in values)
     return CheckConstraint(f"{column} IN ({allowed})", name=f"ck_{column}")
 
@@ -107,8 +107,8 @@ class ScanEvent(Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    # Sengaja tanpa FK: scan serial palsu (tidak ada di serial_units)
-    # justru bukti counterfeit dan harus tetap tercatat.
+    # Intentionally no FK: a scan of a fake serial (absent from serial_units)
+    # is itself counterfeit evidence and must still be recorded.
     serial_code: Mapped[str] = mapped_column(String(64))
     scanned_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
@@ -183,7 +183,7 @@ class PosTransaction(Base):
     __tablename__ = "pos_transactions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    # UNIQUE = kunci idempotensi sync: kirim ulang batch tidak dobel.
+    # UNIQUE = sync idempotency key: resending a batch never duplicates.
     client_txn_id: Mapped[str] = mapped_column(String(64), unique=True)
     outlet_id: Mapped[int] = mapped_column(ForeignKey("locations.id"))
     items: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
@@ -199,7 +199,7 @@ class LoyaltyClaim(Base):
     __tablename__ = "loyalty_claims"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    # UNIQUE = satu serial hanya bisa diklaim sekali, walau 2 request serentak.
+    # UNIQUE = a serial can only be claimed once, even with 2 concurrent requests.
     serial_code: Mapped[str] = mapped_column(
         ForeignKey("serial_units.code"), unique=True
     )

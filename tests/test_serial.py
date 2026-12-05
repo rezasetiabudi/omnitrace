@@ -61,7 +61,7 @@ def test_valid_transitions_full_lifecycle(client, batch, distributor_jkt) -> Non
 
 
 def test_illegal_transition_rejected_and_logged(client, batch) -> None:
-    resp = scan(client, UNIT, "SOLD", source="CASHIER")  # lompat dari PRODUCED
+    resp = scan(client, UNIT, "SOLD", source="CASHIER")  # skips ahead from PRODUCED
     assert resp.status_code == 409
     assert resp.json()["error"] == "INVALID_TRANSITION"
     assert status_of(UNIT) == "PRODUCED"
@@ -90,12 +90,12 @@ def test_pallet_transition_cascades_to_all_children(client, batch) -> None:
     assert scan(client, PALLET, "IN_WAREHOUSE").status_code == 200
     with SessionLocal() as db:
         statuses = set(db.scalars(select(SerialUnit.status)))
-    assert statuses == {"IN_WAREHOUSE"}  # 1 pallet + 2 karton + 6 unit
+    assert statuses == {"IN_WAREHOUSE"}  # 1 pallet + 2 cartons + 6 units
 
 
 def test_cascade_leaves_already_advanced_children_alone(client, batch, distributor_jkt) -> None:
     scan(client, PALLET, "IN_WAREHOUSE")
-    # Satu karton dikirim duluan (mis. dibuka dan dijual eceran).
+    # One carton ships ahead (e.g. opened and sold retail).
     scan(client, CARTON, "DISTRIBUTED", distributor_id=distributor_jkt)
     scan(client, PALLET, "DISTRIBUTED", distributor_id=distributor_jkt)
 
@@ -113,7 +113,7 @@ def test_distributed_requires_valid_distributor(client, batch) -> None:
 
 
 def test_verify_unsold_stock_is_suspicious(client, batch) -> None:
-    result = client.get(f"/verify/{sign(UNIT)}").json()  # masih PRODUCED
+    result = client.get(f"/verify/{sign(UNIT)}").json()  # still PRODUCED
     assert result["verdict"] == "MENCURIGAKAN"
 
 
@@ -135,8 +135,8 @@ def test_impossible_travel_function() -> None:
     far_later = anomaly.impossible_travel(*JAKARTA, t0, *SURABAYA, t0 + timedelta(hours=24))
     near_soon = anomaly.impossible_travel(*JAKARTA, t0, -6.21, 106.85, t0 + timedelta(minutes=5))
     assert "Impossible travel" in far_soon
-    assert far_later is None  # ~27 km/jam, wajar
-    assert near_soon is None  # di bawah MIN_DISTANCE_KM
+    assert far_later is None  # ~27 km/h, plausible
+    assert near_soon is None  # below MIN_DISTANCE_KM
 
 
 def test_impossible_travel_detected_on_consumer_scan(client, batch, distributor_jkt) -> None:
@@ -174,7 +174,7 @@ def test_gray_market_does_not_block_physical_sale(client, batch, distributor_jkt
     scan(client, UNIT, "IN_WAREHOUSE")
     scan(client, UNIT, "DISTRIBUTED", distributor_id=distributor_jkt)
     resp = scan(client, UNIT, "SOLD", source="CASHIER", region_code="SBY")
-    assert resp.status_code == 200  # penjualan fisik tetap tercatat
+    assert resp.status_code == 200  # the physical sale is still recorded
     assert events(UNIT)[-1].result == "SUSPICIOUS"
 
 

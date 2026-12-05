@@ -58,7 +58,7 @@ def test_sync_same_batch_twice_deducts_once(client, outlet) -> None:
 
     assert [r["status"] for r in first] == ["APPLIED", "APPLIED"]
     assert [r["status"] for r in second] == ["DUPLICATE", "DUPLICATE"]
-    assert inv(outlet).on_hand == 5  # 10 - 2 - 3, bukan 10 - 10
+    assert inv(outlet).on_hand == 5  # 10 - 2 - 3, not 10 - 10
     with SessionLocal() as db:
         assert db.scalar(select(func.count()).select_from(PosTransaction)) == 2
 
@@ -79,7 +79,7 @@ def test_same_txn_sent_in_parallel_is_applied_once(client, outlet) -> None:
 
 def test_split_brain_cashier_wins_online_order_compensated(client) -> None:
     outlet = make_outlet(on_hand=1)
-    # Server mengira stok masih ada: order online mereservasi unit terakhir.
+    # The server thinks stock is still there: the online order reserves the last unit.
     online = client.post(
         "/orders",
         headers={"Idempotency-Key": "web-1"},
@@ -90,12 +90,12 @@ def test_split_brain_cashier_wins_online_order_compensated(client) -> None:
     client.post(f"/orders/{order_id}/pay")
     assert inv(outlet).reserved == 1
 
-    # Kasir yang offline sebenarnya sudah menjual unit itu.
+    # The offline cashier had actually already sold that unit.
     result = sync(client, outlet, txn([{"sku": SKU, "qty": 1}]))[0]
 
     assert result["status"] == "CONFLICT"
     after = inv(outlet)
-    assert (after.on_hand, after.reserved) == (0, 0)  # tidak negatif
+    assert (after.on_hand, after.reserved) == (0, 0)  # not negative
     assert client.get(f"/orders/{order_id}").json()["status"] == "NEEDS_COMPENSATION"
     pending = client.get("/admin/orders/needs-compensation").json()
     assert [o["id"] for o in pending] == [order_id]
@@ -111,7 +111,7 @@ def test_unpaid_order_is_sacrificed_before_paid_order(client) -> None:
     client.post(f"/orders/{paid}/pay")
     unpaid = client.post("/orders", headers={"Idempotency-Key": "b"}, json={"channel": "D2C", "items": [{"sku": SKU, "location_id": outlet, "qty": 1}]}).json()["id"]
 
-    sync(client, outlet, txn([{"sku": SKU, "qty": 1}]))  # ATP = 0 -> ada yang kalah
+    sync(client, outlet, txn([{"sku": SKU, "qty": 1}]))  # ATP = 0 -> someone loses
 
     assert client.get(f"/orders/{unpaid}").json()["status"] == "NEEDS_COMPENSATION"
     assert client.get(f"/orders/{paid}").json()["status"] == "PAID"
@@ -120,7 +120,7 @@ def test_unpaid_order_is_sacrificed_before_paid_order(client) -> None:
 
 def test_sale_with_free_stock_does_not_touch_online_orders(client, outlet) -> None:
     order_id = client.post("/orders", headers={"Idempotency-Key": "x"}, json={"channel": "D2C", "items": [{"sku": SKU, "location_id": outlet, "qty": 4}]}).json()["id"]
-    result = sync(client, outlet, txn([{"sku": SKU, "qty": 6}]))[0]  # ATP = 6, pas
+    result = sync(client, outlet, txn([{"sku": SKU, "qty": 6}]))[0]  # ATP = 6, exactly enough
 
     assert result["status"] == "APPLIED"
     assert client.get(f"/orders/{order_id}").json()["status"] == "CREATED"
@@ -129,10 +129,10 @@ def test_sale_with_free_stock_does_not_touch_online_orders(client, outlet) -> No
 
 def test_system_stock_lower_than_sold_is_never_rejected(client) -> None:
     outlet = make_outlet(on_hand=1)
-    result = sync(client, outlet, txn([{"sku": SKU, "qty": 3}]))[0]  # stok sistem salah catat
+    result = sync(client, outlet, txn([{"sku": SKU, "qty": 3}]))[0]  # system stock was miscounted
 
     assert result["status"] == "CONFLICT"
-    assert inv(outlet).on_hand == 0  # dijepit di 0, bukan -2
+    assert inv(outlet).on_hand == 0  # clamped at 0, not -2
     with SessionLocal() as db:
         assert db.scalars(select(PosTransaction)).one().conflict_flag is True
 
@@ -143,7 +143,7 @@ def test_cancelling_compensated_order_does_not_release_stock_twice(client) -> No
     sync(client, outlet, txn([{"sku": SKU, "qty": 1}]))
 
     assert client.post(f"/orders/{order_id}/cancel").json()["status"] == "CANCELLED"
-    assert (inv(outlet).on_hand, inv(outlet).reserved) == (0, 0)  # reserved tidak jadi -1
+    assert (inv(outlet).on_hand, inv(outlet).reserved) == (0, 0)  # reserved must not become -1
 
 
 def test_failure_rolls_back_only_that_transaction(client, outlet, monkeypatch) -> None:
@@ -158,15 +158,15 @@ def test_failure_rolls_back_only_that_transaction(client, outlet, monkeypatch) -
     bad_id = "bad-txn-00000001"
     results = sync(
         client, outlet,
-        txn([{"sku": SKU, "qty": 1}, {"sku": "ZZZ-BROKEN", "qty": 1}], txn_id=bad_id),  # urut SKU: NUTRI-001 sudah dikurangi, baru ZZZ-BROKEN meledak
+        txn([{"sku": SKU, "qty": 1}, {"sku": "ZZZ-BROKEN", "qty": 1}], txn_id=bad_id),  # SKU order: NUTRI-001 is already deducted, then ZZZ-BROKEN blows up
         txn([{"sku": SKU, "qty": 2}]),
     )
 
     assert [r["status"] for r in results] == ["FAILED", "APPLIED"]
-    assert inv(outlet).on_hand == 8  # pengurangan NUTRI-001 di transaksi gagal ikut di-rollback
+    assert inv(outlet).on_hand == 8  # the NUTRI-001 deduction in the failed transaction is rolled back too
     with SessionLocal() as db:
         ids = list(db.scalars(select(PosTransaction.client_txn_id)))
-    assert bad_id not in ids  # aman dikirim ulang
+    assert bad_id not in ids  # safe to resend
 
     monkeypatch.setattr(stock_service, "record_physical_sale", real)
     assert sync(client, outlet, txn([{"sku": SKU, "qty": 1}], txn_id=bad_id))[0]["status"] == "APPLIED"
@@ -189,11 +189,11 @@ def test_serial_scanned_at_checkout_becomes_sold(client, outlet) -> None:
     with SessionLocal() as db:
         assert db.get(SerialUnit, code).status == "SOLD"
 
-    # Serial yang sama dijual lagi di transaksi lain: tercatat, tapi di-flag.
+    # The same serial sold again in another transaction: recorded, but flagged.
     again = sync(client, outlet, txn([{"sku": SKU, "serial_qr": sign(code)}]))[0]
     assert again["status"] == "CONFLICT"
     assert "SOLD -> SOLD" in again["notes"][0]
-    assert inv(outlet).on_hand == 8  # penjualan fisik tetap mengurangi stok
+    assert inv(outlet).on_hand == 8  # the physical sale still reduces stock
 
 
 def test_forged_serial_at_checkout_flagged_not_rejected(client, outlet) -> None:

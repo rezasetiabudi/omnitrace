@@ -20,10 +20,10 @@ def insert_txn_if_new(
     items: list[dict[str, Any]],
     occurred_at: datetime,
 ) -> int | None:
-    """None = client_txn_id sudah pernah diproses (DUPLICATE).
+    """None = client_txn_id was already processed (DUPLICATE).
 
-    UNIQUE + ON CONFLICT DO NOTHING: kalau dua sync dengan transaksi yang sama
-    datang bersamaan, yang kedua menunggu yang pertama commit lalu mendapat None.
+    UNIQUE + ON CONFLICT DO NOTHING: if two syncs carrying the same transaction
+    arrive together, the second waits for the first to commit and then gets None.
     """
     stmt = (
         insert(PosTransaction)

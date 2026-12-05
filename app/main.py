@@ -6,7 +6,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app import models  # noqa: F401  (registrasi tabel ke Base.metadata)
+from app import models  # noqa: F401  (registers tables on Base.metadata)
+from app.command_center.router import router as command_center_router
 from app.db import Base, engine, get_db
 from app.errors import DomainError
 from app.pos.router import router as pos_router
@@ -16,7 +17,7 @@ from app.stock.router import router as stock_router
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    # create_all, bukan Alembic: prototipe, skema dibangun dari nol.
+    # create_all instead of Alembic: prototype, schema is always built from scratch.
     Base.metadata.create_all(engine)
     yield
 
@@ -31,6 +32,7 @@ app = FastAPI(
 app.include_router(stock_router)
 app.include_router(serial_router)
 app.include_router(pos_router)
+app.include_router(command_center_router)
 
 
 @app.exception_handler(DomainError)

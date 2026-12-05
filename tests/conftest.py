@@ -1,8 +1,8 @@
 import os
 
-# Harus di-set sebelum modul app di-import, karena engine dibuat saat import.
-# Test pakai Postgres asli (bukan SQLite) supaya row locking & constraint
-# berperilaku sama dengan production.
+# Must be set before the app modules are imported, because the engine is created at import time.
+# Tests use real Postgres (not SQLite) so row locking & constraints
+# behave the same as in production.
 os.environ["DATABASE_URL"] = os.getenv(
     "TEST_DATABASE_URL",
     "postgresql+psycopg://omnitrace:omnitrace@localhost:5432/app_test",

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Batch, Distributor, ScanEvent, SerialUnit
 
-# Seluruh keturunan sebuah serial (anak, cucu, ...) dalam satu query.
+# All descendants of a serial (children, grandchildren, ...) in one query.
 DESCENDANTS_SQL = text(
     """
     WITH RECURSIVE tree AS (
@@ -52,10 +52,10 @@ def move_descendants(
     distributor_id: int | None,
     now: datetime,
 ) -> int:
-    """Pindahkan anak yang masih di status yang sama dengan induknya.
+    """Move children that still have the same status as their parent.
 
-    Anak yang sudah lebih maju (mis. unit dijual eceran dari karton yang
-    dibuka) tidak ditarik mundur atau dimajukan paksa.
+    Children that are already further along (e.g. a unit sold retail from an
+    opened carton) are neither pulled back nor forced forward.
     """
     values: dict = {"status": to_status, "updated_at": now}
     if distributor_id is not None:
@@ -116,7 +116,7 @@ def list_suspicious_events(db: Session, limit: int) -> list[ScanEvent]:
 
 
 def leakage_counts(db: Session, distributor_id: int, region_code: str) -> dict:
-    """Hitung unit (level UNIT) milik distributor: total, sudah discan, dan bocor."""
+    """Count a distributor's units (UNIT level): total, already scanned, and leaked."""
     base = select(SerialUnit.code).where(
         SerialUnit.allocated_distributor_id == distributor_id,
         SerialUnit.level == "UNIT",
@@ -139,3 +139,7 @@ def leakage_counts(db: Session, distributor_id: int, region_code: str) -> dict:
     )
     scanned, leaked = db.execute(scanned_stmt).one()
     return {"allocated_units": allocated, "scanned_units": scanned, "leaked_units": leaked}
+
+
+def list_distributors(db: Session) -> list[Distributor]:
+    return list(db.scalars(select(Distributor).order_by(Distributor.id)))

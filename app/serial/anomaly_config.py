@@ -1,15 +1,15 @@
-"""Semua threshold deteksi anomali ada di sini. Alasan angkanya: DECISIONS.md D-10."""
+"""All anomaly detection thresholds live here. Rationale for the numbers: DECISIONS.md D-10."""
 
-# Kecepatan maksimum wajar antar dua scan serial yang sama. Pesawat komersial
-# ~800 km/jam akan lolos kalau dibuat longgar; 120 km/jam ~ kecepatan mobil di tol.
+# Maximum plausible speed between two scans of the same serial. A looser value
+# would let commercial flights (~800 km/h) pass; 120 km/h ~ highway driving.
 MAX_TRAVEL_SPEED_KMH = 120.0
 
-# Jarak di bawah ini dianggap noise GPS / orang yang sama bergerak di area sama.
+# Distances below this are treated as GPS noise / the same person moving within one area.
 MIN_DISTANCE_KM = 5.0
 
-# Satu produk wajar dipindai konsumen beberapa kali (cek, klaim, tunjukkan ke teman).
+# A consumer may reasonably scan a product several times (check, claim, show a friend).
 REPEAT_SCAN_WINDOW_HOURS = 24
 REPEAT_SCAN_MAX = 5
 
-# Batas jumlah anomali yang dikembalikan GET /anomalies.
+# Maximum number of anomalies returned by GET /anomalies.
 ANOMALY_LIST_LIMIT = 100

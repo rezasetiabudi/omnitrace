@@ -1,4 +1,4 @@
-"""Business logic stok & order. Tidak tahu apa-apa soal HTTP."""
+"""Stock & order business logic. Knows nothing about HTTP."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -11,19 +11,19 @@ from app.stock import repository as repo
 
 ORDER_TTL = timedelta(minutes=15)
 
-# Tabel transisi yang diizinkan. Selain ini = ditolak.
+# Allowed transitions table. Anything else is rejected.
 ORDER_TRANSITIONS: dict[str, set[str]] = {
     "CREATED": {"PAID", "CANCELLED", "EXPIRED"},
     "PAID": {"ALLOCATED", "CANCELLED"},
     "ALLOCATED": {"FULFILLED", "CANCELLED"},
-    # Dikalahkan penjualan POS; reservasi sudah dilepas. Diselesaikan manual:
-    # refund (CANCELLED). Re-alokasi/backorder = ditunda.
+    # Lost to a POS sale; the reservation is already released. Resolved manually:
+    # refund (CANCELLED). Re-allocation/backorder is deferred.
     "NEEDS_COMPENSATION": {"CANCELLED"},
     "FULFILLED": set(),
     "CANCELLED": set(),
     "EXPIRED": set(),
 }
-# Status yang melepas reservasi saat dimasuki.
+# Statuses that release the reservation when entered.
 RELEASING = {"CANCELLED", "EXPIRED"}
 
 
@@ -51,7 +51,7 @@ def create_order(
     channel: str,
     items: list[ItemRequest],
 ) -> tuple[Order, bool]:
-    """Return (order, created). created=False kalau key sudah pernah dipakai."""
+    """Return (order, created). created=False if the key was already used."""
     expires_at = datetime.now(timezone.utc) + ORDER_TTL
     try:
         order_id = repo.insert_order_if_new(
@@ -63,8 +63,8 @@ def create_order(
             assert existing is not None
             return existing, False
 
-        # Urutan tetap (sku, lokasi) supaya dua order multi-item tidak
-        # saling menunggu secara melingkar (deadlock).
+        # Fixed (sku, location) order so two multi-item orders never wait on
+        # each other in a circle (deadlock).
         for item in sorted(items, key=lambda i: (i.sku, i.location_id)):
             if not repo.try_reserve(db, item.sku, item.location_id, item.qty):
                 raise OutOfStock(
@@ -75,7 +75,7 @@ def create_order(
             )
         db.commit()
     except Exception:
-        # Rollback membatalkan order + semua reservasi item sebelumnya.
+        # Rollback undoes the order + every earlier item reservation.
         db.rollback()
         raise
     return repo.get_order(db, order_id), True
@@ -83,8 +83,8 @@ def create_order(
 
 def transition_order(db: Session, order_id: int, target: str) -> Order:
     try:
-        # Lock baris order: dua cancel serentak jadi bergiliran, yang kedua
-        # melihat status CANCELLED dan ditolak, jadi reservasi tidak dilepas 2x.
+        # Lock the order row: two concurrent cancels take turns, the second one
+        # sees CANCELLED and is rejected, so the reservation is not released twice.
         order = repo.get_order(db, order_id, for_update=True)
         if order is None:
             raise NotFound(f"Order {order_id} tidak ditemukan")
@@ -97,7 +97,7 @@ def transition_order(db: Session, order_id: int, target: str) -> Order:
             raise OrderExpired("Order sudah melewati batas waktu bayar")
 
         if target in RELEASING and order.status != "NEEDS_COMPENSATION":
-            # Dari NEEDS_COMPENSATION reservasi sudah dilepas; jangan dilepas 2x.
+            # From NEEDS_COMPENSATION the reservation is already released; do not release twice.
             _release_items(db, order)
         elif target == "FULFILLED":
             _consume_items(db, order)
@@ -133,7 +133,7 @@ def expire_stale_orders(db: Session, now: datetime | None = None) -> int:
             transition_order(db, order_id, "EXPIRED")
             expired += 1
         except InvalidTransition:
-            # Order berubah status di antara SELECT dan lock (mis. baru dibayar).
+            # The order changed status between the SELECT and the lock (e.g. just paid).
             continue
     return expired
 
@@ -157,11 +157,11 @@ def release_quarantine(
 def record_physical_sale(
     db: Session, sku: str, location_id: int, qty: int, reason: str
 ) -> str | None:
-    """Catat barang fisik yang sudah keluar dari rak. TIDAK commit.
+    """Record physical goods that already left the shelf. Does NOT commit.
 
-    Urutan sumber barang: stok bebas (ATP) dulu; kalau kurang, ambil dari
-    reservasi online (yang belum bayar dikorbankan lebih dulu) dan tandai
-    order-nya NEEDS_COMPENSATION. Return catatan konflik, atau None kalau bersih.
+    Source order: free stock (ATP) first; if that is short, take from
+    online reservations (unpaid ones are sacrificed first) and mark
+    their orders NEEDS_COMPENSATION. Return a conflict note, or None if clean.
     """
     inv = repo.lock_inventory(db, sku, location_id)
     if inv is None:

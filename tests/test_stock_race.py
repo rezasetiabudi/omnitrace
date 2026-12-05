@@ -1,4 +1,4 @@
-"""Test konkurensi stok. Tiap thread pakai session/koneksi sendiri."""
+"""Stock concurrency tests. Every thread uses its own session/connection."""
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -17,7 +17,7 @@ SKU = "NUTRI-001"
 
 @pytest.fixture
 def stock10() -> int:
-    """Satu lokasi dengan stok fisik 10. Return location_id."""
+    """One location with 10 units of physical stock. Returns location_id."""
     with SessionLocal() as db:
         loc = Location(name="Gudang Pusat", type="WAREHOUSE", region_code="JKT")
         db.add(loc)
@@ -37,7 +37,7 @@ def read_inventory(location_id: int, sku: str = SKU) -> Inventory:
 
 
 def place_order(key: str, location_id: int, qty: int = 1) -> str:
-    with SessionLocal() as db:  # session baru per thread
+    with SessionLocal() as db:  # new session per thread
         try:
             service.create_order(
                 db, key, "MARKETPLACE", [ItemRequest(SKU, location_id, qty)]
@@ -66,7 +66,7 @@ def test_same_idempotency_key_20x_parallel(stock10: int) -> None:
 
     with SessionLocal() as db:
         orders = db.scalars(select(Order)).all()
-    assert results.count("ok") == 20  # semua dapat jawaban sukses yang sama
+    assert results.count("ok") == 20  # everyone gets the same success answer
     assert len(orders) == 1
     assert read_inventory(stock10).reserved == 1
 
@@ -84,7 +84,7 @@ def test_cancel_restores_atp_and_second_cancel_is_rejected(stock10: int) -> None
 
     with SessionLocal() as db, pytest.raises(Exception):
         service.transition_order(db, order.id, "CANCELLED")
-    assert read_inventory(stock10).reserved == 0  # tidak minus / tidak 2x
+    assert read_inventory(stock10).reserved == 0  # not negative / not released twice
 
 
 def test_parallel_double_cancel_releases_once(stock10: int) -> None:
@@ -135,7 +135,7 @@ def test_multi_item_order_is_all_or_nothing(stock10: int) -> None:
             [ItemRequest(SKU, stock10, 2), ItemRequest("OTHER", stock10, 1)],
         )
 
-    assert read_inventory(stock10).reserved == 0  # item pertama ikut batal
+    assert read_inventory(stock10).reserved == 0  # the first item is cancelled too
     with SessionLocal() as db:
         assert db.scalars(select(Order)).all() == []
 
