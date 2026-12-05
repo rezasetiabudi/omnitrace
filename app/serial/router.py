@@ -2,7 +2,7 @@ from typing import Literal
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -188,8 +188,10 @@ def scan(body: ScanIn, db: Session = Depends(get_db)) -> dict:
 @router.get("/verify/{qr}")
 def verify(
     qr: str,
-    lat: float | None = None,
-    lng: float | None = None,
+    # Same bounds as POST /scan: a wild value would be stored as the last known
+    # location and make the next honest scan look like impossible travel.
+    lat: float | None = Query(default=None, ge=-90, le=90),
+    lng: float | None = Query(default=None, ge=-180, le=180),
     region_code: str | None = None,
     db: Session = Depends(get_db),
 ) -> dict:

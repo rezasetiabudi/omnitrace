@@ -142,6 +142,16 @@ def find_stale_order_ids(db: Session, now: datetime) -> list[int]:
     return list(db.scalars(stmt))
 
 
+def order_item_keys(db: Session, order_id: int) -> list[tuple[str, int]]:
+    """(sku, location_id) of an order's items, read WITHOUT loading the Order.
+
+    Items never change after creation, so no lock is needed. The Order entity
+    is not loaded here on purpose: a later SELECT FOR UPDATE must see fresh data.
+    """
+    stmt = select(OrderItem.sku, OrderItem.location_id).where(OrderItem.order_id == order_id)
+    return sorted(tuple(row) for row in db.execute(stmt))
+
+
 def lock_inventory(db: Session, sku: str, location_id: int) -> Inventory | None:
     stmt = (
         select(Inventory)

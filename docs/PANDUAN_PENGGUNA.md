@@ -378,7 +378,7 @@ Klik **Catat scan**. Hasil ditampilkan di bawah tombol, misalnya "B-2026-001-P00
 | Barang dikirim ke distributor | `DISTRIBUTOR` | `DISTRIBUTED` (pilih distributor) |
 | Barang terjual di kasir | `CASHIER` | `SOLD` |
 
-> Jangan memilih status tujuan `CLAIMED` pada halaman ini. Klaim poin dilakukan melalui menu **Loyalty** ([Bagian 5.10](#510-poin-loyalty)). Apabila status diubah menjadi `CLAIMED` melalui Scan, produk tidak menghasilkan poin bagi siapa pun dan tidak dapat diklaim kembali.
+> Status `CLAIMED` tidak tersedia pada halaman ini. Klaim poin dilakukan melalui menu **Loyalty** ([Bagian 5.10](#510-poin-loyalty)).
 
 #### Pemindaian massal
 

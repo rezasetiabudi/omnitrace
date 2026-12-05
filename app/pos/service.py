@@ -6,6 +6,7 @@ the transaction is still recorded and flagged, and the losing online order is ma
 NEEDS_COMPENSATION.
 """
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -18,6 +19,8 @@ from app.pos import repository as repo
 from app.serial import service as serial_service
 from app.serial.service import ScanInput
 from app.stock import service as stock_service
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -88,11 +91,18 @@ def _process(db: Session, outlet, txn: PosTxn) -> dict:
         if notes:
             repo.mark_conflict(db, txn_id, " | ".join(notes))
         db.commit()
-    except Exception as exc:
+    except Exception:
         # Roll back this whole transaction: client_txn_id is undone too, so the
         # cashier can safely resend it later.
         db.rollback()
-        return {"client_txn_id": txn.client_txn_id, "status": "FAILED", "error": str(exc)}
+        # The real cause goes to the server log; the cashier device only needs
+        # to know it is safe to resend. Raw exception text can leak internals.
+        logger.exception("POS sync failed for %s", txn.client_txn_id)
+        return {
+            "client_txn_id": txn.client_txn_id,
+            "status": "FAILED",
+            "error": "Gagal memproses transaksi. Aman dikirim ulang.",
+        }
 
     if notes:
         return {"client_txn_id": txn.client_txn_id, "status": "CONFLICT", "notes": notes}

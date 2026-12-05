@@ -212,6 +212,20 @@ Format tiap entri:
 - Trade-off / risiko: Tanpa autentikasi, jadi audit belum mencatat SIAPA yang mengoreksi atau meninjau. Refund uang tetap di luar sistem; tombol hanya membatalkan order. Kolom dan tabel baru ditambahkan lewat `create_all` (D-02), jadi database lama perlu `scripts/dev.sh reset`.
 - Dampak ke metrik bisnis: Antrean "perlu ditinjau" bisa dikosongkan, order yang kalah bisa di-refund dari satu layar, dan selisih stok punya jejak audit.
 
+## D-24: Review skeptis seluruh repo
+- Tanggal/jam: 2026-12-05
+- Modul: seluruh `app/`, `tests/`
+- Metode: Baca ulang semua jalur tulis dengan lima pertanyaan: race condition yang tersisa, endpoint tidak idempoten, constraint DB yang kurang, exception yang tertelan, kode yang terlalu rumit. Setiap bug dibuktikan dulu dengan test yang GAGAL sebelum perbaikan.
+- Temuan yang diperbaiki:
+  1. **Deadlock antara pembatalan order dan sync kasir.** Sync kasir mengunci baris stok lalu baris order. `transition_order` (cancel, expire, fulfill) mengunci order lalu stok. Urutan terbalik; saat bertabrakan salah satu dibatalkan Postgres. Korbannya bisa transaksi kasir (hasil `FAILED`), padahal kasir tidak boleh gagal. Perbaikan: `transition_order` mengunci baris stok dulu (urut sku, lokasi), baru baris order. Test memakai hook agar urutan buruk terjadi setiap kali, dan terbukti gagal sebelum perbaikan (kasir `FAILED`).
+  2. **`GET /verify` menerima koordinat di luar rentang** (`lat=999`). Nilai itu tersimpan sebagai lokasi terakhir, sehingga scan jujur berikutnya dituduh "perjalanan mustahil". Perbaikan: batas yang sama dengan `POST /scan`.
+  3. **Kegagalan sync POS tidak di-log dan membocorkan teks exception.** Sekarang penyebab ditulis ke log server dan respons hanya berisi pesan umum.
+  4. **Constraint yang kurang:** `loyalty_claims.points > 0` dan `stock_adjustments` tidak boleh negatif.
+  5. **Form Scan di UI menawarkan status `CLAIMED`**, yang membakar unit tanpa poin. Opsi dihapus dari UI. API tetap menerimanya karena test state machine memakainya.
+- Temuan yang TIDAK diperbaiki (masuk Ditunda): lihat daftar di bawah.
+- Hasil: 209 test lolos dari database kosong. Test deadlock diulang 5 kali, stabil.
+- Pelajaran: test deadlock pertama lolos padahal bugnya ada, karena hook mengenali thread, sedangkan request berjalan di thread worker TestClient. Test yang tidak pernah terlihat gagal tidak membuktikan apa pun.
+
 ## Ditunda (ide bagus tapi di luar scope assignment)
 - Alembic migration untuk perubahan skema di production.
 - Idempotency key: simpan hash body dan tolak jika key sama tapi isi beda.
@@ -235,3 +249,8 @@ Format tiap entri:
 - Pergerakan stok lengkap (ledger masuk/keluar/transfer antar lokasi). Saat ini hanya koreksi hasil hitung yang diaudit.
 - Mencatat SIAPA yang meninjau konflik atau mengoreksi stok, menunggu autentikasi.
 - Relasi eksplisit antara transaksi POS dan order yang kalah (kolom FK), kalau pencarian lewat teks catatan tidak cukup.
+- (D-24) Karantina dan pelepasan karantina bersifat tambah-kurang tanpa kunci idempotensi: request yang diulang karena jaringan menggandakan efeknya. Perbaikan: kirim nilai target atau pakai Idempotency-Key.
+- (D-24) `/verify` adalah GET publik yang menulis data dan tanpa batas per IP. Siapa pun bisa membanjiri satu kode hingga lebih dari 5 scan, lalu klaim sah atas kode itu DITAHAN. Butuh rate limit per IP atau perangkat, dan hitungan scan berulang yang tidak bisa dipicu pihak ketiga.
+- (D-24) `POST /scan` dengan target `CLAIMED` masih diterima API dan melewati aturan loyalty. Perbaikan: hapus dari API setelah test state machine dipindah ke jalur klaim.
+- (D-24) Order untuk SKU atau lokasi yang tidak ada dijawab "stok tidak cukup" (409), seharusnya 404.
+- (D-24) Pengurutan kunci hanya dijaga lewat konvensi di kode (stok dulu, baru order). Belum ada pemeriksaan otomatis yang menjaga urutan itu kalau ada jalur tulis baru.

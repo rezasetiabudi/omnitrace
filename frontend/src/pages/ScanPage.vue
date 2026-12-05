@@ -37,7 +37,8 @@ onMounted(async () => {
 });
 
 const sourceOptions = ["FACTORY", "WAREHOUSE", "DISTRIBUTOR", "CASHIER", "CONSUMER"].map((s) => ({ label: s, value: s }));
-const targetOptions = ["IN_WAREHOUSE", "DISTRIBUTED", "SOLD", "CLAIMED"].map((s) => ({ label: s, value: s }));
+// CLAIMED is not offered: points are only paid through the Loyalty claim, a scan would burn the unit.
+const targetOptions = ["IN_WAREHOUSE", "DISTRIBUTED", "SOLD"].map((s) => ({ label: s, value: s }));
 const distributorOptions = computed(() => [
     { label: "(tidak ada)", value: "" },
     ...distributors.value.map((d) => ({ label: `${d.name} (${d.region_code})`, value: d.id })),

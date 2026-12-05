@@ -315,6 +315,8 @@ Pola baca-lalu-tulis memegang kunci lebih lama dan butuh dua round-trip. Untuk s
 
 Sinkronisasi kasir mengurutkan item per SKU sebelum mengunci baris stok, sehingga dua transaksi serentak mengunci baris dengan urutan yang sama (`app/pos/service.py`).
 
+Aturan urutan kunci: **baris stok dulu, baru baris order.** Sinkronisasi kasir dan `transition_order` (batal, expire, fulfill) sama-sama mengikutinya. Urutan terbalik pernah menyebabkan deadlock dan ditemukan lewat review (D-24).
+
 ### Kenapa tidak memakai Redis lock atau antrean
 
 - Kunci Redis harus tetap sinkron dengan database, dan menambah satu titik gagal.
@@ -417,7 +419,7 @@ Dependency backend ada lima: `fastapi`, `uvicorn`, `sqlalchemy`, `psycopg`, dan 
 | Satu kunci HMAC, tanda tangan 64 bit | Belum ada rotasi kunci. |
 | `region_code` dikirim klien | Bisa dipalsukan. |
 | Pagination offset dan `COUNT` penuh | Lambat pada tabel sangat besar. |
-| Pesan `FAILED` pada sync membawa teks exception | Dapat membocorkan detail internal. |
+| `/verify` publik tanpa batas per IP | Bisa dibanjiri sampai klaim sah ditahan (D-24). |
 | Tanpa penjadwal | Order kedaluwarsa dibersihkan lewat endpoint admin. |
 | Tanpa migrasi skema | Perubahan skema butuh reset atau Alembic. |
 

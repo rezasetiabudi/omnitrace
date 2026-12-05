@@ -86,6 +86,12 @@ def transition_order(db: Session, order_id: int, target: str) -> Order:
     try:
         # Lock the order row: two concurrent cancels take turns, the second one
         # sees CANCELLED and is rejected, so the reservation is not released twice.
+        if target in RELEASING or target == "FULFILLED":
+            # Lock order of resources: inventory rows first, then the order row.
+            # record_physical_sale (POS sync) takes them in the same order. The
+            # reverse used to deadlock a cashier sale against an order cancel.
+            for sku, location_id in repo.order_item_keys(db, order_id):
+                repo.lock_inventory(db, sku, location_id)
         order = repo.get_order(db, order_id, for_update=True)
         if order is None:
             raise NotFound(f"Order {order_id} tidak ditemukan")

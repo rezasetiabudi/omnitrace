@@ -189,7 +189,7 @@ Gerai kehilangan internet. Kasir menjual unit terakhir. Pada saat yang sama, pem
 | Kenyataan fisik tidak boleh ditolak | Kasir menang, anomali hanya menandai | D-12, D-13 |
 | Kode palsu ditolak sebelum menyentuh database | Verifikasi HMAC di awal | D-11 |
 
-Bukti: **201 test** lolos pada Postgres asli. Termasuk 50 thread berebut 10 unit stok (tepat 10 berhasil, 40 ditolak), 20 klaim serentak, dan kiriman sync ganda. Suite dijalankan berulang untuk memastikan tidak flaky. Test juga diuji dengan merusak kode sengaja pada salinan repo (D-20).
+Bukti: **209 test** lolos pada Postgres asli. Termasuk 50 thread berebut 10 unit stok (tepat 10 berhasil, 40 ditolak), 20 klaim serentak, dan kiriman sync ganda. Suite dijalankan berulang untuk memastikan tidak flaky. Review skeptis (D-24) menemukan deadlock antara pembatalan order dan sync kasir, dibuktikan dengan test yang gagal dulu, lalu diperbaiki. Test juga diuji dengan merusak kode sengaja pada salinan repo (D-20).
 
 ---
 
@@ -202,7 +202,7 @@ Bukti: **201 test** lolos pada Postgres asli. Termasuk 50 thread berebut 10 unit
 5. **Kasus 3 hanya desain.**
 6. **Perangkat kasir offline belum dibuat.**
 7. **Klaim yang ditahan belum punya jalur review.**
-8. **Pesan error `FAILED` pada sync bisa membocorkan teks exception.**
+8. **`/verify` publik bisa dibanjiri.** Tanpa batas per IP, siapa pun bisa membuat satu kode melewati 5 scan, sehingga klaim sah atas kode itu ditahan (D-24).
 9. **Pagination memakai offset dan COUNT penuh.** Lambat pada tabel sangat besar.
 10. **Skema dibuat dengan `create_all`, tanpa migrasi** (D-02). Perubahan skema di produksi butuh Alembic.
 

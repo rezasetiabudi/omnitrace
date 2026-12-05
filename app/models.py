@@ -217,6 +217,7 @@ class PosTransaction(Base):
 
 class LoyaltyClaim(Base):
     __tablename__ = "loyalty_claims"
+    __table_args__ = (CheckConstraint("points > 0", name="ck_loyalty_points_positive"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     # UNIQUE = a serial can only be claimed once, even with 2 concurrent requests.
@@ -234,7 +235,13 @@ class StockAdjustment(Base):
     """Audit trail for manual stock-count corrections (who/why/before/after)."""
 
     __tablename__ = "stock_adjustments"
-    __table_args__ = (Index("ix_stock_adj_sku_loc", "sku", "location_id"),)
+    __table_args__ = (
+        Index("ix_stock_adj_sku_loc", "sku", "location_id"),
+        CheckConstraint(
+            "previous_on_hand >= 0 AND new_on_hand >= 0",
+            name="ck_stock_adjustment_non_negative",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     sku: Mapped[str] = mapped_column(String(64))
