@@ -7,6 +7,7 @@ import type { Anomaly, Distributor, LeakageReport, ScanEvent } from "@/api/types
 import DataTable, { type Column } from "@/components/DataTable.vue";
 import PageLayout from "@/components/PageLayout.vue";
 import PaginationBar from "@/components/PaginationBar.vue";
+import StatCard from "@/components/StatCard.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoader } from "@/composables/useLoader";
 import { PAGE_SIZE, usePagedList } from "@/composables/usePagedList";
@@ -14,7 +15,7 @@ import { errorMessage, formatDateTime } from "@/utils/format";
 
 const view = ref<"anomalies" | "events" | "leakage">("anomalies");
 const tabs = [
-    { value: "anomalies", label: "Anomali" },
+    { value: "anomalies", label: "Scan mencurigakan" },
     { value: "events", label: "Semua scan" },
     { value: "leakage", label: "Laporan kebocoran" },
 ];
@@ -73,7 +74,7 @@ async function loadReport(): Promise<void> {
 </script>
 
 <template>
-    <PageLayout title="Anomali" subtitle="Scan mencurigakan dan kebocoran antar region" :error="view === 'anomalies' ? anomalies.error.value : events.error.value">
+    <PageLayout title="Scan Mencurigakan" subtitle="Pemantauan scan yang tidak wajar dan kebocoran antar wilayah" :error="view === 'anomalies' ? anomalies.error.value : events.error.value">
         <TabButtons v-model="view" :options="tabs" />
 
         <template v-if="view === 'anomalies'">
@@ -82,7 +83,7 @@ async function loadReport(): Promise<void> {
                 :rows="anomalies.data.value ?? []"
                 :row-key="(a: Anomaly, i: number) => `${a.serial_code}-${a.scanned_at}-${i}`"
                 :loading="anomalies.loading.value"
-                empty-text="Belum ada anomali."
+                empty-text="Belum ada scan mencurigakan."
             >
                 <template #cell-serial_code="{ row }">
                     <router-link :to="`/serials/${row.serial_code}`" class="underline underline-offset-2 hover:text-ink-gray-7">
@@ -94,7 +95,7 @@ async function loadReport(): Promise<void> {
         </template>
 
         <template v-else-if="view === 'events'">
-            <div class="flex flex-wrap items-end gap-3">
+            <div class="filter-bar">
                 <div class="w-56"><FormControl v-model="events.filters.serial_code" label="Kode serial" /></div>
                 <div class="w-44"><Select v-model="events.filters.result" :options="resultOptions" label="Hasil" /></div>
                 <div class="w-44"><Select v-model="events.filters.source" :options="sourceOptions" label="Sumber" /></div>
@@ -119,26 +120,11 @@ async function loadReport(): Promise<void> {
             </div>
             <LoadingText v-if="reportLoading" />
             <p v-if="reportError" class="text-p-sm text-ink-red-4">{{ reportError }}</p>
-            <div v-if="report" class="grid max-w-2xl grid-cols-2 gap-4 sm:grid-cols-4">
-                <div class="rounded-lg border border-outline-gray-1 p-4">
-                    <p class="text-p-sm text-ink-gray-5">Distributor</p>
-                    <p class="font-semibold">{{ report.distributor }}</p>
-                    <p class="text-p-sm text-ink-gray-5">{{ report.region_code }}</p>
-                </div>
-                <div class="rounded-lg border border-outline-gray-1 p-4">
-                    <p class="text-p-sm text-ink-gray-5">Unit di-scan</p>
-                    <p class="text-2xl font-semibold">{{ report.scanned_units }}</p>
-                </div>
-                <div class="rounded-lg border border-outline-gray-1 p-4">
-                    <p class="text-p-sm text-ink-gray-5">Unit bocor</p>
-                    <p class="text-2xl font-semibold">{{ report.leaked_units }}</p>
-                </div>
-                <div class="rounded-lg border border-outline-gray-1 p-4">
-                    <p class="text-p-sm text-ink-gray-5">Kebocoran</p>
-                    <p class="text-2xl font-semibold" :class="report.leakage_pct > 0 ? 'text-ink-red-4' : ''">
-                        {{ report.leakage_pct }}%
-                    </p>
-                </div>
+            <div v-if="report" class="grid grid-cols-2 gap-5 xl:grid-cols-4">
+                <StatCard label="Distributor" :value="report.distributor" :hint="`Region ${report.region_code}`" icon="lucide-truck" />
+                <StatCard label="Unit di-scan" :value="report.scanned_units" icon="lucide-scan-line" />
+                <StatCard label="Unit bocor" :value="report.leaked_units" icon="lucide-route" :tone="report.leaked_units > 0 ? 'danger' : 'default'" />
+                <StatCard label="Kebocoran" :value="`${report.leakage_pct}%`" icon="lucide-percent" :tone="report.leakage_pct > 0 ? 'danger' : 'default'" />
             </div>
         </template>
     </PageLayout>

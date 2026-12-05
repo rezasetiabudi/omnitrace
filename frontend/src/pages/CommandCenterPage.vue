@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Badge, Button, LoadingText } from "frappe-ui";
+import { Button, LoadingText } from "frappe-ui";
 import { catalogApi } from "@/api/catalog";
 import type { Anomaly, LeakageReport, StockRow } from "@/api/types";
 import DataTable, { type Column } from "@/components/DataTable.vue";
 import PageLayout from "@/components/PageLayout.vue";
+import Pill from "@/components/Pill.vue";
+import StatCard from "@/components/StatCard.vue";
 import { useLoader } from "@/composables/useLoader";
 import { formatDateTime } from "@/utils/format";
 
@@ -36,10 +38,10 @@ const anomalyColumns: Column[] = [
 ];
 const leakageColumns: Column[] = [
     { key: "distributor", label: "Distributor" },
-    { key: "region_code", label: "Region", width: "6rem" },
-    { key: "scanned_units", label: "Di-scan", width: "6rem", align: "right" },
-    { key: "leaked_units", label: "Bocor", width: "6rem", align: "right" },
-    { key: "leakage_pct", label: "Bocor %", width: "6rem", align: "right" },
+    { key: "region_code", label: "Region", width: "5rem" },
+    { key: "scanned_units", label: "Di-scan", width: "5.5rem", align: "right" },
+    { key: "leaked_units", label: "Bocor", width: "5rem", align: "right" },
+    { key: "leakage_pct", label: "Bocor %", width: "5.5rem", align: "right" },
 ];
 
 const stockKey = (r: StockRow) => `${r.location_id}-${r.sku}`;
@@ -48,62 +50,55 @@ const leakageKey = (l: LeakageReport) => l.distributor;
 </script>
 
 <template>
-    <PageLayout title="Command Center" subtitle="Ringkasan stok, alert, dan anomali distribusi" :error="error">
+    <PageLayout title="Command Center" subtitle="Ringkasan stok, alert, dan scan mencurigakan" :error="error">
         <template #actions><Button label="Muat ulang" icon-left="lucide-refresh-cw" @click="reload" /></template>
 
         <LoadingText v-if="loading && !data" />
         <template v-if="data">
-            <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
-                <div class="rounded-lg border border-outline-gray-1 p-4">
-                    <p class="text-p-sm text-ink-gray-5">Total ATP</p>
-                    <p class="text-2xl font-semibold">{{ totalAtp }}</p>
-                </div>
-                <div class="rounded-lg border border-outline-gray-1 p-4">
-                    <p class="text-p-sm text-ink-gray-5">Alert stok</p>
-                    <p class="text-2xl font-semibold" :class="data.alerts.length ? 'text-ink-red-4' : ''">
-                        {{ data.alerts.length }}
-                    </p>
-                </div>
-                <div class="rounded-lg border border-outline-gray-1 p-4">
-                    <p class="text-p-sm text-ink-gray-5">Dalam karantina</p>
-                    <p class="text-2xl font-semibold">{{ totalQuarantine }}</p>
-                </div>
-                <div class="rounded-lg border border-outline-gray-1 p-4">
-                    <p class="text-p-sm text-ink-gray-5">Kebocoran tertinggi</p>
-                    <p class="text-2xl font-semibold" :class="worstLeakage > 0 ? 'text-ink-red-4' : ''">
-                        {{ worstLeakage }}%
-                    </p>
-                </div>
+            <div class="grid grid-cols-2 gap-5 xl:grid-cols-4">
+                <StatCard label="Total ATP" :value="totalAtp" hint="Siap dijual di semua lokasi" icon="lucide-boxes" />
+                <StatCard
+                    label="Alert stok"
+                    :value="data.alerts.length"
+                    hint="Di bawah minimum atau DOI rendah"
+                    icon="lucide-triangle-alert"
+                    :tone="data.alerts.length ? 'danger' : 'default'"
+                />
+                <StatCard label="Dalam karantina" :value="totalQuarantine" hint="Tidak bisa dijual" icon="lucide-shield" />
+                <StatCard
+                    label="Kebocoran tertinggi"
+                    :value="`${worstLeakage}%`"
+                    hint="Distributor dengan unit keluar region"
+                    icon="lucide-route"
+                    :tone="worstLeakage > 0 ? 'danger' : 'default'"
+                />
             </div>
 
             <section v-if="data.alerts.length" class="space-y-2">
-                <h2 class="font-medium">Alert stok</h2>
+                <h2 class="section-title">Alert stok</h2>
                 <div
                     v-for="alert in data.alerts"
                     :key="`${alert.type}-${alert.location_id}-${alert.sku}`"
-                    class="flex items-center gap-3 rounded-lg border border-outline-gray-1 p-3"
+                    class="card flex items-center gap-3 px-4 py-3"
                 >
-                    <Badge
-                        :label="alert.type === 'BELOW_MIN_STOCK' ? 'Di bawah minimum' : 'DOI rendah'"
-                        theme="red"
-                    />
-                    <span class="text-p-sm">{{ alert.message }}</span>
+                    <Pill :label="alert.type === 'BELOW_MIN_STOCK' ? 'Di bawah minimum' : 'DOI rendah'" tone="red" />
+                    <span class="text-sm text-ink-gray-8">{{ alert.message }}</span>
                 </div>
             </section>
 
-            <section class="space-y-2">
-                <h2 class="font-medium">Stok per lokasi</h2>
+            <section class="space-y-3">
+                <h2 class="section-title">Stok per lokasi</h2>
                 <DataTable :columns="stockColumns" :rows="data.locations" :row-key="stockKey" />
             </section>
 
-            <div class="grid gap-4 xl:grid-cols-2">
-                <section class="space-y-2">
-                    <h2 class="font-medium">Anomali terbaru</h2>
+            <div class="grid gap-6 xl:grid-cols-2">
+                <section class="space-y-3">
+                    <h2 class="section-title">Scan mencurigakan terbaru</h2>
                     <DataTable
                         :columns="anomalyColumns"
                         :rows="data.distribution_anomalies.recent"
                         :row-key="anomalyKey"
-                        empty-text="Belum ada anomali."
+                        empty-text="Belum ada scan mencurigakan."
                     >
                         <template #cell-serial_code="{ row }">
                             <router-link :to="`/serials/${row.serial_code}`" class="underline underline-offset-2 hover:text-ink-gray-7">
@@ -113,8 +108,8 @@ const leakageKey = (l: LeakageReport) => l.distributor;
                         <template #cell-scanned_at="{ row }">{{ formatDateTime(row.scanned_at) }}</template>
                     </DataTable>
                 </section>
-                <section class="space-y-2">
-                    <h2 class="font-medium">Kebocoran per distributor</h2>
+                <section class="space-y-3">
+                    <h2 class="section-title">Kebocoran per distributor</h2>
                     <DataTable
                         :columns="leakageColumns"
                         :rows="data.distribution_anomalies.leakage_by_distributor"
