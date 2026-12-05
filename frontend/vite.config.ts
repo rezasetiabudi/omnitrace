@@ -17,5 +17,6 @@ export default defineConfig({
     ],
     resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
     // Port must match the backend's default CORS_ORIGINS (http://localhost:5173).
-    server: { port: 5173, strictPort: true },
+    // Vite rejects unknown Host headers; the tunnel hostname is allowed explicitly.
+    server: { port: 5173, strictPort: true, allowedHosts: ["omnitrace.rezasb.biz.id"] },
 });
