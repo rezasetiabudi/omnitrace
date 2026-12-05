@@ -571,7 +571,7 @@ Tombol **Simulasi sync** meniru pengiriman satu transaksi dari perangkat kasir.
 
 Hasil sinkronisasi ditampilkan di bawah formulir dan tabel diperbarui.
 
-> Setiap penekanan **Kirim** membuat transaksi baru dengan ID baru, sehingga dua penekanan berarti dua penjualan. Perilaku `DUPLICATE` dapat dilihat melalui demo terminal: `.venv/bin/python -m scripts.demo`.
+> Setiap penekanan **Kirim** membuat transaksi baru dengan ID baru, sehingga dua penekanan berarti dua penjualan. Untuk melihat `DUPLICATE`, buka `http://localhost:8000/docs`, lalu kirim `POST /pos/sync` dua kali dengan `client_txn_id` yang sama.
 
 ---
 
