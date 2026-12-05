@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Env
+.env
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Dokumen referensi lokal (tidak ikut repo)
+*.pdf
+Playbook*.md
