@@ -74,7 +74,7 @@ def test_every_scan_result_is_present(client: TestClient, seeded: dict) -> None:
 def test_every_order_status_is_present(client: TestClient, seeded: dict) -> None:
     for status in ("CREATED", "PAID", "ALLOCATED", "FULFILLED", "CANCELLED", "EXPIRED", "NEEDS_COMPENSATION"):
         assert client.get(f"/orders?status={status}").json()["total"] >= 1, status
-    assert len(client.get("/admin/orders/needs-compensation").json()) == 2
+    assert len(client.get("/admin/orders/needs-compensation").json()) == 3  # 2 split-brain + 1 auto-restore candidate
 
 
 def test_loyalty_cases(client: TestClient, seeded: dict) -> None:
@@ -91,16 +91,19 @@ def test_loyalty_cases(client: TestClient, seeded: dict) -> None:
 
 def test_pos_cases(client: TestClient, seeded: dict) -> None:
     flagged = client.get("/pos/transactions?conflict_flag=true").json()
-    assert flagged["total"] == 3  # forged serial, serial already sold, split-brain
+    assert flagged["total"] == 4  # forged serial, serial already sold, split-brain, lost D2C order
     notes = " ".join(t["conflict_note"] for t in flagged["items"])
     assert "tanda tangan QR tidak valid" in notes
     assert "SOLD -> SOLD" in notes
     assert "perlu kompensasi" in notes
     # One conflict is already reviewed; the other two are waiting in the queue.
-    assert client.get("/pos/transactions?conflict_flag=true&resolved=false").json()["total"] == 2
+    assert client.get("/pos/transactions?conflict_flag=true&resolved=false").json()["total"] == 3
     assert client.get("/pos/transactions?conflict_flag=true&resolved=true").json()["total"] == 1
     # The split-brain transaction points at both online orders it defeated.
-    split = next(t for t in flagged["items"] if "perlu kompensasi" in t["conflict_note"])
+    split = next(
+        t for t in flagged["items"]
+        if "perlu kompensasi" in t["conflict_note"] and t["outlet_name"] == "Gerai Pondok Indah"
+    )
     assert len(client.get(f"/pos/transactions/{split['id']}/orders").json()) == 2
     # The clean serial sale really moved the unit to SOLD.
     assert client.get(f"/serials/{unit(2, 7)}").json()["serial"]["status"] == "SOLD"
@@ -121,3 +124,18 @@ def test_stock_alerts_and_invariants(client: TestClient, seeded: dict) -> None:
     assert by_name[("Gerai Pondok Indah", "NUTRI-001")]["on_hand"] == 0  # split-brain, never negative
     assert by_name[("Gerai Kemang", "NUTRI-001")]["on_hand"] == 1  # untouched, the manual uses it
     assert by_name[("Gudang Flash Sale", "NUTRI-001")]["on_hand"] == 10
+
+
+def test_auto_restore_scenario_works_as_the_manual_describes(client: TestClient, seeded: dict) -> None:
+    waiting = [o for o in client.get("/admin/orders/needs-compensation").json() if o["channel"] == "D2C"
+               and any(i["location_id"] == seeded["locations"]["gerai_bintaro"] for i in o["items"])]
+    assert len(waiting) == 1
+    marketplace = next(
+        o for o in client.get("/orders?channel=MARKETPLACE&status=PAID&limit=100").json()["items"]
+        if o["total_qty"] == 2
+    )
+
+    resp = client.post(f"/orders/{marketplace['id']}/cancel").json()
+
+    assert resp["restored_order_ids"] == [waiting[0]["id"]]
+    assert client.get(f"/orders/{waiting[0]['id']}").json()["status"] == "PAID"

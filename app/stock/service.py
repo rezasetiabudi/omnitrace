@@ -132,12 +132,68 @@ def _consume_items(db: Session, order: Order) -> None:
             raise RuntimeError(f"Reservasi order {order.id} tidak konsisten")
 
 
+def transition_order_and_reconcile(
+    db: Session, order_id: int, target: str
+) -> tuple[Order, list[int]]:
+    """transition_order, then give freed stock to D2C orders that lost to a cashier.
+
+    Returns (order, ids of orders restored). The restore runs AFTER the cancel is
+    committed, in its own transaction, so a failure there can never undo the cancel.
+    """
+    keys = repo.order_item_keys(db, order_id) if target in RELEASING else []
+    order = transition_order(db, order_id, target)
+    restored = reconcile_waiting_orders(db, keys) if keys else []
+    return order, restored
+
+
+def reconcile_waiting_orders(db: Session, keys: list[tuple[str, int]]) -> list[int]:
+    """Re-reserve D2C orders that lost to a cashier sale, oldest first.
+
+    Only D2C is restored on its own. A lost marketplace order is usually already
+    being refunded by an operator, so it is left alone. Whatever cannot be
+    satisfied stays NEEDS_COMPENSATION (nothing is lost by waiting).
+    """
+    restored: list[int] = []
+    for order_id in repo.waiting_d2c_order_ids(db, keys):
+        if _restore_order(db, order_id):
+            restored.append(order_id)
+    return restored
+
+
+def _restore_order(db: Session, order_id: int) -> bool:
+    try:
+        # Same lock order as everything else: inventory rows (sorted), then the order.
+        for sku, location_id in repo.order_item_keys(db, order_id):
+            repo.lock_inventory(db, sku, location_id)
+        order = repo.get_order(db, order_id, for_update=True)
+        if order is None or order.status != "NEEDS_COMPENSATION":
+            db.rollback()  # someone else restored or refunded it first
+            return False
+        previous = order.status_before_compensation
+        now = datetime.now(timezone.utc)
+        if previous is None or (previous == "CREATED" and order.expires_at <= now):
+            db.rollback()  # an unpaid order past its deadline stays dead
+            return False
+        for item in sorted(order.items, key=lambda i: (i.sku, i.location_id)):
+            if not repo.try_reserve(db, item.sku, item.location_id, item.qty):
+                db.rollback()  # all-or-nothing: earlier items are released too
+                return False
+        order.status = previous
+        order.status_before_compensation = None
+        order.note = "Dipulihkan otomatis setelah stok tersedia"
+        db.commit()
+        return True
+    except Exception:
+        db.rollback()
+        raise
+
+
 def expire_stale_orders(db: Session, now: datetime | None = None) -> int:
     now = now or datetime.now(timezone.utc)
     expired = 0
     for order_id in repo.find_stale_order_ids(db, now):
         try:
-            transition_order(db, order_id, "EXPIRED")
+            transition_order_and_reconcile(db, order_id, "EXPIRED")
             expired += 1
         except InvalidTransition:
             # The order changed status between the SELECT and the lock (e.g. just paid).
@@ -219,6 +275,7 @@ def record_physical_sale(
                 if i.sku == sku and i.location_id == location_id
             )
             _release_items(db, order)
+            order.status_before_compensation = order.status
             order.status = "NEEDS_COMPENSATION"
             order.note = reason
             victims.append(order.id)

@@ -25,6 +25,66 @@ Angka demo (misalnya "4 dari 12 unit bocor") berasal dari data contoh di `script
 
 ---
 
+## Pemetaan ke pilar di assignment (Bagian 2)
+
+Assignment meminta empat pilar fungsional. Tabel ini menunjukkan di mana setiap kapabilitas dijawab.
+
+### Pilar A: Produksi sampai konsumen dan track hologram
+
+| Kapabilitas di assignment | Cara sistem menjawab | Status |
+|---|---|---|
+| Serialisasi dan agregasi unit, karton, pallet | Kode unit `BATCH-PALLET-CARTON-UNIT`, ditandatangani HMAC-SHA256 menjadi QR `kode.hmac16`. Pallet, karton, dan unit adalah tabel yang saling merujuk. Satu scan di pallet menggerakkan seluruh isinya lewat recursive CTE. | [SUDAH] |
+| Siklus hidup serial | State machine `PRODUCED`, `IN_WAREHOUSE`, `DISTRIBUTED`, `SOLD`, `CLAIMED`. Transisi di luar urutan ditolak. Ada test siklus status. | [SUDAH] |
+| Verifikasi keaslian dan radar anti-counterfeit | `/verify` memeriksa tanda tangan sebelum menyentuh database. Anomali: perjalanan mustahil (di atas 120 km/jam dan di atas 5 km, dihitung haversine), scan berulang (lebih dari 5 kali per 24 jam), region tidak cocok. Anomali hanya menandai, tidak memblokir. | [SUDAH] dengan batasan |
+
+Batasan: QR statis bisa difoto. Tanda tangan mencegah kode karangan, bukan kode salinan.
+
+### Pilar B: Sales, order, dan stok
+
+| Kapabilitas di assignment | Cara sistem menjawab | Status |
+|---|---|---|
+| ATP (fisik, dialokasikan, karantina) | Inventory punya `on_hand`, `reserved`, `quarantine`. ATP = `on_hand - reserved - quarantine`. CHECK di database melarang nilai negatif. | [SUDAH] |
+| Pencegahan overselling | Satu `UPDATE ... WHERE on_hand - reserved - quarantine >= qty`. Cek dan kurangi dalam satu perintah, jadi tidak ada celah baca lalu tulis. Order multi-item dikunci berurutan `(sku, lokasi)` supaya tidak deadlock. Test: 50 thread rebutan 10 unit, tepat 10 berhasil. | [SUDAH] |
+| Siklus hidup pesanan | `CREATED`, `PAID`, `ALLOCATED`, `FULFILLED`, atau `CANCELLED` dan `EXPIRED` yang melepas reservasi. TTL 15 menit dengan sweep order kedaluwarsa. Cancel ganda tidak melepas dua kali karena baris order dikunci. Pembuatan order idempoten lewat `idempotency_key`. | [SUDAH] |
+
+### Pilar C: POS ownstore offline-first
+
+| Kapabilitas di assignment | Cara sistem menjawab | Status |
+|---|---|---|
+| Resiliensi operasi kasir | Kontrak sisi server ada: tiap transaksi membawa `client_txn_id` buatan perangkat, jadi boleh dikirim kapan saja. Aplikasi kasir dengan antrean lokal belum dibuat. UI hanya punya tombol "Simulasi sync". | [SEBAGIAN] |
+| Validasi unit checkout | Sync memeriksa tiap serial: tanda tangan, status belum terjual, dan serial yang sama tidak bisa dijual dua kali. Serial palsu atau terjual ulang ditandai di transaksi. | [SUDAH] |
+| Rekonsiliasi dan anti-duplikasi | `client_txn_id` UNIQUE dengan `INSERT ... ON CONFLICT DO NOTHING`. Kirim ulang menghasilkan status DUPLICATE dan stok tidak berkurang dua kali. Ada test idempotensi sync. | [SUDAH] |
+
+### Pilar D: Supply chain command center
+
+| Kapabilitas di assignment | Cara sistem menjawab | Status |
+|---|---|---|
+| Visibilitas stok terpusat | Inventory per lokasi (gudang, hub distributor, gerai) dengan filter dan paginasi, ditampilkan di Command Center. | [SUDAH] |
+| Telemetri runout (Days of Inventory) | DOI = stok dibagi laju jual harian. Alert muncul kalau di bawah ambang aman. Contoh di data seed: Gerai Darmo sekitar 6 hari. | [SUDAH] |
+| Peringatan dini anomali distribusi | Scan di luar region alokasi ditandai gray-market. Laporan kebocoran per distributor menampilkan persentase dan jumlah unit yang di-scan. | [SUDAH] dengan batasan |
+
+Batasan: region scan dikirim klien, bukan diturunkan dari koordinat di server. Persentase berisik kalau sampelnya kecil.
+
+### Deliverables (Bagian 4) dan rubrik (Bagian 5)
+
+| Deliverable | Status |
+|---|---|
+| Prototype: verifikasi serial dengan anti-fraud, alokasi stok dengan proteksi konkurensi, mock endpoint rekonsiliasi POS | Ada, ketiganya |
+| ARCHITECTURE.md | Ada, dengan diagram Mermaid |
+| PRODUCT_DEFENSE.md | Dokumen ini |
+| Test suite: race condition stok, siklus status hologram, idempotensi sync offline | 219 test di PostgreSQL asli, ketiganya tercakup |
+
+Rubrik: Data Integrity dan Concurrency 25%, Serialisasi dan Anti-Counterfeit 15%, Offline POS dan Sync 10%, Product Thinking 50%. Bagian terkuat ada di integritas data dan serialisasi. Bagian Offline POS kuat di sisi server saja.
+
+### Celah terhadap assignment
+
+1. Aplikasi kasir offline di perangkat belum ada. Yang ada hanya kontrak server.
+2. Kasus 3 hanya desain. Itu sesuai assignment ("rancangan solusi data hibrida"), tapi tidak ada prototipe.
+3. Tidak ada autentikasi. Assignment tidak memintanya, tapi pasti ditanyakan.
+4. Refund order yang kalah dari kasir belum otomatis. Operator masih menekan tombol.
+
+---
+
 ## Kasus 1: Gray-market (barang bocor ke luar wilayah)
 
 ### Masalah
@@ -161,7 +221,7 @@ Gerai kehilangan internet. Kasir menjual unit terakhir. Pada saat yang sama, pem
 ### Trade-off dan batasan (jujur)
 1. **Perangkat kasir offline belum dibuat.** Yang ada hanya kontrak di sisi server dan tombol "Simulasi sync" di UI. Antrean transaksi di perangkat kasir tidak ada.
 2. Pembeli online bisa kecewa setelah membayar. Kompensasi saat ini hanya pembatalan. **Refund uang dilakukan di luar sistem.**
-3. Belum ada alokasi ulang otomatis dari lokasi lain atau backorder.
+3. Order D2C yang kalah bisa pulih otomatis bila stok terlepas di lokasi yang sama (D-25). Belum ada alokasi ulang dari lokasi lain atau backorder.
 4. **Belum ada safety buffer**, yaitu porsi stok per gerai yang tidak boleh dijual online. Buffer itu mengurangi konflik dari awal.
 5. Transaksi sync diproses sesuai urutan kedatangan, bukan urutan `occurred_at`.
 6. Tanpa login, jadi audit belum mencatat siapa yang meninjau atau mengoreksi.
@@ -189,7 +249,7 @@ Gerai kehilangan internet. Kasir menjual unit terakhir. Pada saat yang sama, pem
 | Kenyataan fisik tidak boleh ditolak | Kasir menang, anomali hanya menandai | D-12, D-13 |
 | Kode palsu ditolak sebelum menyentuh database | Verifikasi HMAC di awal | D-11 |
 
-Bukti: **209 test** lolos pada Postgres asli. Termasuk 50 thread berebut 10 unit stok (tepat 10 berhasil, 40 ditolak), 20 klaim serentak, dan kiriman sync ganda. Suite dijalankan berulang untuk memastikan tidak flaky. Review skeptis (D-24) menemukan deadlock antara pembatalan order dan sync kasir, dibuktikan dengan test yang gagal dulu, lalu diperbaiki. Test juga diuji dengan merusak kode sengaja pada salinan repo (D-20).
+Bukti: **219 test** lolos pada Postgres asli. Termasuk 50 thread berebut 10 unit stok (tepat 10 berhasil, 40 ditolak), 20 klaim serentak, dan kiriman sync ganda. Suite dijalankan berulang untuk memastikan tidak flaky. Review skeptis (D-24) menemukan deadlock antara pembatalan order dan sync kasir, dibuktikan dengan test yang gagal dulu, lalu diperbaiki. Test juga diuji dengan merusak kode sengaja pada salinan repo (D-20).
 
 ---
 

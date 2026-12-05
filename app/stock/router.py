@@ -39,6 +39,8 @@ class OrderOut(BaseModel):
     status: str
     expires_at: str
     items: list[OrderItemOut]
+    # Only filled by cancel/expire: D2C orders given back their stock automatically.
+    restored_order_ids: list[int] = []
 
 
 class LocationBrief(BaseModel):
@@ -173,7 +175,10 @@ def order_action(
         "fulfill": "FULFILLED",
         "cancel": "CANCELLED",
     }[action]
-    return _order_out(service.transition_order(db, order_id, target))
+    order, restored = service.transition_order_and_reconcile(db, order_id, target)
+    out = _order_out(order)
+    out.restored_order_ids = restored
+    return out
 
 
 @router.get("/admin/orders/needs-compensation", response_model=list[OrderOut])

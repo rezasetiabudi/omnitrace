@@ -67,6 +67,8 @@ export interface Order {
     status: string;
     expires_at: string;
     items: OrderItem[];
+    // Set by cancel/expire: D2C orders that got their stock back automatically.
+    restored_order_ids?: number[];
 }
 
 export interface Batch {

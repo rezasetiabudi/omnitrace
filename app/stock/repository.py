@@ -8,7 +8,7 @@ in a single step, with no gap between read and write.
 
 from datetime import datetime
 
-from sqlalchemy import case, func, select, text, update
+from sqlalchemy import case, func, select, text, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -150,6 +150,24 @@ def order_item_keys(db: Session, order_id: int) -> list[tuple[str, int]]:
     """
     stmt = select(OrderItem.sku, OrderItem.location_id).where(OrderItem.order_id == order_id)
     return sorted(tuple(row) for row in db.execute(stmt))
+
+
+def waiting_d2c_order_ids(db: Session, keys: list[tuple[str, int]]) -> list[int]:
+    """D2C orders lost to a cashier sale that have an item at one of these (sku, location)."""
+    if not keys:
+        return []
+    stmt = (
+        select(Order.id)
+        .join(OrderItem, OrderItem.order_id == Order.id)
+        .where(
+            Order.status == "NEEDS_COMPENSATION",
+            Order.channel == "D2C",
+            tuple_(OrderItem.sku, OrderItem.location_id).in_(keys),
+        )
+        .group_by(Order.id, Order.created_at)
+        .order_by(Order.created_at, Order.id)
+    )
+    return list(db.scalars(stmt))
 
 
 def lock_inventory(db: Session, sku: str, location_id: int) -> Inventory | None:

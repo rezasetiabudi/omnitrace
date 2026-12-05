@@ -170,6 +170,9 @@ class Order(Base):
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     note: Mapped[str | None] = mapped_column(String(200))
+    # Status the order had when a cashier sale took its stock. Needed to put it
+    # back exactly where it was (a paid order must not become unpaid again).
+    status_before_compensation: Mapped[str | None] = mapped_column(String(20))
     items: Mapped[list["OrderItem"]] = relationship(
         lazy="selectin", order_by="OrderItem.id"
     )

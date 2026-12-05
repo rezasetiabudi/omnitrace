@@ -151,7 +151,13 @@ async function loadStock(): Promise<void> {
 }
 
 async function refund(orderId: number): Promise<void> {
-    const ok = await refunding.run(() => stockApi.orderAction(orderId, "cancel"), "Order dibatalkan, lakukan refund ke pembeli");
+    const ok = await refunding.run(
+        () => stockApi.orderAction(orderId, "cancel"),
+        (r) =>
+            r.restored_order_ids?.length
+                ? `Order dibatalkan. Order D2C ${r.restored_order_ids.map((id) => `#${id}`).join(", ")} dipulihkan otomatis`
+                : "Order dibatalkan, lakukan refund ke pembeli",
+    );
     if (ok) await loadLostOrders();
 }
 

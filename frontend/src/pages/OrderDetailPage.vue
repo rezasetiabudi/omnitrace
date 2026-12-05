@@ -45,7 +45,13 @@ const itemColumns: Column[] = [
 ];
 
 async function doAction(name: OrderAction): Promise<void> {
-    const ok = await action.run(() => stockApi.orderAction(orderId, name), "Status order diperbarui");
+    const ok = await action.run(
+        () => stockApi.orderAction(orderId, name),
+        (r) =>
+            r.restored_order_ids?.length
+                ? `Status order diperbarui. Order D2C ${r.restored_order_ids.map((id) => `#${id}`).join(", ")} dipulihkan otomatis`
+                : "Status order diperbarui",
+    );
     if (ok) await reload();
 }
 </script>

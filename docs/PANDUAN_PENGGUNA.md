@@ -536,6 +536,10 @@ Klik baris transaksi yang berlabel **Perlu ditinjau**. Dialog **Konflik transaks
 | `tanda tangan QR tidak valid` | Periksa barang dan gerai terkait karena kemungkinan produk palsu. Catat temuan pada catatan peninjauan. |
 | `... SOLD -> SOLD tidak diizinkan` | Kode sudah pernah terjual. Buka riwayatnya di menu **Serial** untuk menentukan salah scan atau kode disalin. |
 
+**Pemulihan otomatis order D2C.** Order D2C yang kalah dari kasir dapat pulih sendiri. Hal ini terjadi ketika stok terlepas di lokasi yang sama, misalnya order marketplace dibatalkan atau kedaluwarsa. Sistem memesan ulang stok untuk order D2C yang paling lama menunggu, lalu mengembalikannya ke status sebelumnya. Notifikasi menampilkan nomor order yang dipulihkan. Order yang stoknya tidak mencukupi tetap menunggu.
+
+Perhatikan: me-refund order yang kalah dari kasir tidak melepas stok, karena stoknya sudah terjual. Pemulihan hanya terjadi bila ada stok bebas dari pembatalan order lain.
+
 Setelah seluruh tindakan selesai:
 
 1. Isi **Catatan peninjauan** (opsional).
@@ -821,8 +825,38 @@ Tidak dibayar dalam 15 menit → Expire order basi  → EXPIRED (stok kembali)
 
 ### Data contoh
 
+Data dasar dibuat oleh `scripts/seed.py`, dan skenario tambahan oleh `scripts/seed_scenarios.py`.
+
 | Jenis | Isi |
 |---|---|
+| **SKU** | `NUTRI-001` dan `NUTRI-002` |
+| **Lokasi** | Gudang Pusat, Hub Surabaya, Gerai Sudirman, Gerai Darmo, Gerai Kemang, Gudang Flash Sale, Gerai Kelapa Gading, Gerai Pondok Indah, Gerai Bintaro |
+| **Distributor** | PT Distribusi Jakarta (JKT), PT Distribusi Surabaya (SBY) |
+| **Batch `B2026001`** | 20 unit, seluruhnya `PRODUCED` (bersih, untuk mencoba alur dari awal) |
+| **Batch `B2026002`** | Skenario scan: 14 unit dialokasikan ke Jakarta |
+| **Batch `B2026003`** | Skenario batas klaim: 12 unit terjual di Surabaya |
+
+**Skenario yang bisa dicoba:**
+
+| Ingin mencoba | Buka | Data |
+|---|---|---|
+| Perjalanan tidak mungkin | Scan Mencurigakan | `B2026002-P001-C001-U0004` (663 km/jam) dan `C001-U0005` (155 km/jam). `C001-U0006` rute sama dalam 3 jam, **tidak** ditandai |
+| Gray-market | Scan Mencurigakan, tab Laporan kebocoran | PT Distribusi Jakarta: 12 unit di-scan, 4 bocor |
+| Scan berulang | Scan Mencurigakan | `B2026002-P001-C002-U0003` (diperiksa 7 kali) |
+| Klaim poin normal | Loyalty | Akun `pembeli-001` (20 poin). Unit `B2026002-P001-C001-U0003` terjual dan belum diklaim |
+| Klaim ditahan atau ditolak | Scan Mencurigakan, tab Semua scan | Akun `pembeli-005`, `pelaku-001`, `pembeli-004` |
+| Batas 10 klaim per hari | Loyalty | Akun `pembeli-spam` (10 klaim, ke-11 ditolak) |
+| Order di setiap status | Order | `CREATED`, `PAID`, `ALLOCATED`, `FULFILLED`, `CANCELLED`, `EXPIRED`, `NEEDS_COMPENSATION` |
+| Konflik kasir (split-brain) | POS | Gerai Pondok Indah: dua order online kalah |
+| Konflik yang sudah ditinjau | POS | Satu transaksi Gerai Sudirman berlabel Sudah ditinjau |
+| Pemulihan otomatis order D2C | Order | Batalkan order **marketplace** berisi 2 unit di Gerai Bintaro. Order D2C yang kalah dari kasir pulih otomatis |
+| Alert stok | Command Center | Gerai Darmo (DOI rendah), Gerai Kelapa Gading dan Gerai Sudirman (di bawah minimum) |
+| Kejadian kasir menang | Mencoba sendiri | Gerai Kemang (stok 1 unit) |
+| Pesanan bersamaan | Mencoba sendiri | Gudang Flash Sale (stok 10) |
+
+Mengulang dari data awal: `scripts/dev.sh reset`.
+
+---|---|
 | **SKU** | `NUTRI-001` |
 | **Lokasi** | Gudang Pusat (JKT), Hub Surabaya (SBY), Gerai Sudirman (JKT), Gerai Darmo (SBY), Gerai Kemang (JKT), Gudang Flash Sale (JKT) |
 | **Distributor** | PT Distribusi Jakarta (JKT), PT Distribusi Surabaya (SBY) |

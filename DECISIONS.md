@@ -226,6 +226,16 @@ Format tiap entri:
 - Hasil: 209 test lolos dari database kosong. Test deadlock diulang 5 kali, stabil.
 - Pelajaran: test deadlock pertama lolos padahal bugnya ada, karena hook mengenali thread, sedangkan request berjalan di thread worker TestClient. Test yang tidak pernah terlihat gagal tidak membuktikan apa pun.
 
+## D-25: Pemulihan otomatis order D2C yang kalah dari kasir
+- Tanggal/jam: 2026-12-05
+- Modul: `app/stock/*`, `app/models.py`, `frontend` (OrderDetailPage, PosPage), `scripts/seed_scenarios.py`
+- Masalah: Order D2C bisa kalah dari penjualan kasir (aturan korban mengorbankan order terbaru) padahal order marketplace yang lebih lama masih memegang stok. Saat marketplace dibatalkan dan di-refund, stok terlepas tetapi order D2C tetap `NEEDS_COMPENSATION` dan harus diurus manual.
+- Opsi yang dipertimbangkan: (1) mengubah aturan korban supaya marketplace dikorbankan dulu, (2) pesan ulang order D2C otomatis saat stok terlepas, (3) pesan ulang dari lokasi lain. Pengguna memilih (2) dan aturan korban tetap seperti D-13.
+- Keputusan: Setelah order dibatalkan atau kedaluwarsa (`POST /orders/{id}/cancel`, `/admin/expire-stale-orders`), sistem mencari order D2C berstatus `NEEDS_COMPENSATION` yang punya item di lokasi dan SKU yang sama, urut dari yang paling lama, lalu memesan ulang stoknya. Order kembali ke status SEBELUM kalah (CREATED, PAID, atau ALLOCATED). Respons berisi `restored_order_ids` dan UI menampilkannya.
+- Detail yang perlu diketahui reviewer: (1) Kolom baru `orders.status_before_compensation`, diisi saat order dikorbankan. Tanpa itu order yang sudah dibayar tidak bisa dikembalikan dengan benar. (2) Pemulihan berjalan SETELAH pembatalan di-commit, dalam transaksi sendiri, sehingga kegagalan pemulihan tidak pernah membatalkan pembatalan. (3) Urutan kunci sama dengan jalur lain: baris stok (urut sku, lokasi) dulu, baru baris order. (4) Order beberapa item dipulihkan semua-atau-tidak-sama-sekali. (5) Hanya D2C yang dipulihkan otomatis. Order marketplace yang kalah sering sudah sedang di-refund operator, jadi dibiarkan. (6) Order `CREATED` yang sudah lewat batas bayar tidak dihidupkan lagi. (7) Order yang tidak muat tetap menunggu; tidak ada yang hilang karena menunggu.
+- Trade-off / risiko: Refund order yang kalah dari kasir TIDAK melepas stok apa pun karena reservasinya sudah dilepas saat sync; pemulihan hanya terjadi kalau ada stok bebas dari sumber lain (pembatalan order lain atau kedaluwarsa). Pembeli D2C bisa menerima pemberitahuan "kalah" lalu "pulih"; belum ada notifikasi ke pembeli. Pemulihan tidak dipicu oleh koreksi stok atau pelepasan karantina (ditunda).
+- Dampak ke metrik bisnis: Biaya kompensasi dan waktu resolusi turun karena sebagian order D2C pulih tanpa tindakan manual.
+
 ## Ditunda (ide bagus tapi di luar scope assignment)
 - Alembic migration untuk perubahan skema di production.
 - Idempotency key: simpan hash body dan tolak jika key sama tapi isi beda.
@@ -254,3 +264,5 @@ Format tiap entri:
 - (D-24) `POST /scan` dengan target `CLAIMED` masih diterima API dan melewati aturan loyalty. Perbaikan: hapus dari API setelah test state machine dipindah ke jalur klaim.
 - (D-24) Order untuk SKU atau lokasi yang tidak ada dijawab "stok tidak cukup" (409), seharusnya 404.
 - (D-24) Pengurutan kunci hanya dijaga lewat konvensi di kode (stok dulu, baru order). Belum ada pemeriksaan otomatis yang menjaga urutan itu kalau ada jalur tulis baru.
+- (D-25) Pemicu pemulihan tambahan: koreksi stok naik, pelepasan karantina, dan stok masuk. Pemulihan lintas lokasi dan pemulihan order marketplace juga ditunda.
+- (D-25) Notifikasi ke pembeli saat order kalah atau dipulihkan.

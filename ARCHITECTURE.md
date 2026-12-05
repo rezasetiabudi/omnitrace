@@ -151,6 +151,7 @@ stateDiagram-v2
     PAID --> NEEDS_COMPENSATION: kalah dari kasir
     ALLOCATED --> NEEDS_COMPENSATION: kalah dari kasir
     NEEDS_COMPENSATION --> CANCELLED: refund
+    NEEDS_COMPENSATION --> PAID: stok terlepas (D2C, pulih otomatis)
     FULFILLED --> [*]
     CANCELLED --> [*]
     EXPIRED --> [*]
@@ -383,6 +384,7 @@ Dari menu POS, klik transaksi berkonflik untuk:
 
 - **[rencana]** Aplikasi kasir dengan antrean offline. Yang ada hanya kontrak di sisi server dan tombol "Simulasi sync" di UI.
 - **[rencana]** Safety buffer stok online per gerai, supaya konflik berkurang dari awal.
+- **Pemulihan otomatis order D2C** (D-25): saat stok terlepas (order dibatalkan atau kedaluwarsa), order D2C berstatus `NEEDS_COMPENSATION` di lokasi dan SKU yang sama dipesan ulang, urut dari yang paling lama, dan kembali ke status sebelum kalah (`orders.status_before_compensation`). Berjalan setelah pembatalan di-commit, dalam transaksi sendiri.
 - **[rencana]** Alokasi ulang order yang kalah dari lokasi lain.
 - **[rencana]** Pemrosesan sync berdasarkan `occurred_at`. Saat ini berdasarkan urutan kedatangan.
 - Refund uang terjadi di luar sistem.

@@ -60,6 +60,7 @@ def seed_scenarios(db: Session, ids: dict) -> dict:
     }
     pos_results = _seed_pos(db, loc, now)
     _seed_split_brain(db, loc, now)
+    _seed_auto_restore(db, loc, now)
     return {"batches": batch_ids, "pos": pos_results, "expected_rejections": len(rejected)}
 
 
@@ -83,17 +84,24 @@ def _add_stock(db: Session, loc: dict, now: datetime) -> dict:
     kelapa_gading = Location(name="Gerai Kelapa Gading", type="OUTLET", region_code="JKT")
     # Split-brain is staged here with 2 units (see _seed_split_brain).
     pondok_indah = Location(name="Gerai Pondok Indah", type="OUTLET", region_code="JKT")
-    db.add_all([kelapa_gading, pondok_indah])
+    # Auto-restore is staged here with 3 units (see _seed_auto_restore).
+    bintaro = Location(name="Gerai Bintaro", type="OUTLET", region_code="JKT")
+    db.add_all([kelapa_gading, pondok_indah, bintaro])
     db.flush()
     db.add_all([
         Inventory(sku=SKU, location_id=kelapa_gading.id, on_hand=12, min_stock=10),
         Inventory(sku=SKU, location_id=pondok_indah.id, on_hand=2, min_stock=1),
+        Inventory(sku=SKU, location_id=bintaro.id, on_hand=3, min_stock=0),
     ])
     db.commit()
 
     stock_service.quarantine(db, SKU, kelapa_gading.id, 5)
     stock_service.quarantine(db, SKU, loc["hub_sby"], 5)  # damaged pallet corner
-    return {"gerai_kelapa_gading": kelapa_gading.id, "gerai_pondok_indah": pondok_indah.id}
+    return {
+        "gerai_kelapa_gading": kelapa_gading.id,
+        "gerai_pondok_indah": pondok_indah.id,
+        "gerai_bintaro": bintaro.id,
+    }
 
 
 def _seed_orders(db: Session, loc: dict) -> None:
@@ -291,3 +299,22 @@ def _seed_split_brain(db: Session, loc: dict, now: datetime) -> None:
 
     sale = PosTxn(_uid("pos-split-brain"), now - timedelta(minutes=20), [PosItem(SKU, 2)])
     pos_service.sync_batch(db, outlet, [sale])
+
+
+def _seed_auto_restore(db: Session, loc: dict, now: datetime) -> None:
+    """A D2C order loses to a cashier sale, but a marketplace order still holds stock.
+
+    Outlet has 3 units: marketplace (2, older) and D2C (1, newer) are both paid.
+    The cashier sells 1 and the newest order, the D2C one, is sacrificed.
+    Cancelling the marketplace order (Order menu) frees 2 units and the D2C
+    order is put back to PAID automatically.
+    """
+    outlet = loc["gerai_bintaro"]
+    marketplace, _ = stock_service.create_order(db, _uid("restore-marketplace"), "MARKETPLACE", [ItemRequest(SKU, outlet, 2)])
+    stock_service.transition_order(db, marketplace.id, "PAID")
+    d2c, _ = stock_service.create_order(db, _uid("restore-d2c"), "D2C", [ItemRequest(SKU, outlet, 1)])
+    stock_service.transition_order(db, d2c.id, "PAID")
+
+    sale = PosTxn(_uid("pos-restore"), now - timedelta(minutes=10), [PosItem(SKU, 1)])
+    pos_service.sync_batch(db, outlet, [sale])
+
