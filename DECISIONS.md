@@ -156,6 +156,24 @@ Format tiap entri:
 - Temuan 3: Konsumen yang membawa produk ke kota lain (mudik, pindah) juga dihitung bocor (lihat false positive di D-10).
 - Keputusan: Tidak diperbaiki sekarang; dicatat di Ditunda dan harus disebut jujur di PRODUCT_DEFENSE.md.
 
+## D-19: Klaim loyalty, poin hanya untuk unit yang benar-benar terjual
+- Tanggal/jam: 2026-12-05
+- Modul: loyalty
+- Masalah: Oknum kasir/perantara memindai QR di rak sebelum produk terjual untuk menguras poin; konsumen lain bisa mengklaim serial yang sama; QR bisa difoto lalu diklaim dari tempat lain.
+- Opsi yang dipertimbangkan: (a) poin cair saat QR dipindai; (b) poin hanya cair saat status SOLD (lewat transaksi kasir), satu serial satu klaim; (c) (b) ditambah verifikasi OTP/struk.
+- Keputusan: (b). `POST /loyalty/claim` menolak kalau status bukan SOLD (NOT_CLAIMABLE), kalau level PALLET/CARTON, kalau serial sudah diklaim akun lain (CONFLICT), dan kalau akun melewati 10 klaim per 24 jam (RATE_LIMITED, 429). Klaim ulang oleh akun yang sama idempotent (200, poin tidak dibayar dua kali). Kalau terdeteksi anomali (impossible travel, scan berulang) klaim DITAHAN (CLAIM_HELD_FOR_REVIEW) dan poin tidak cair. Unit menjadi CLAIMED. Semua percobaan ditolak tetap tercatat di `scan_events` (SUSPICIOUS/REJECTED) beserta akun.
+- Alasan: Status SOLD hanya bisa dicapai lewat transaksi POS, sehingga scan di rak tidak punya nilai uang. Baris serial dikunci (SELECT FOR UPDATE) dan `loyalty_claims.serial_code` UNIQUE sebagai pengaman kedua, jadi 20 klaim serentak dari 20 akun hanya menghasilkan satu pemenang (terbukti di test).
+- Trade-off / risiko: (1) Kasir nakal masih bisa membuat transaksi penjualan palsu lalu mengklaim sendiri; ini hanya bisa dilihat lewat rasio per kasir/outlet (desain, belum ada di kode). (2) Siapa yang mengklaim lebih dulu setelah SOLD menang; "kepemilikan asli" sebenarnya tidak diverifikasi (tanpa struk/OTP). (3) Klaim yang ditahan belum punya jalur review/pelepasan. (4) Batas 10 klaim/hari adalah tebakan, perlu dituning dari data.
+- Dampak ke metrik bisnis: fraud rate (klaim ditolak / ditahan dibanding total), poin per klaim, klaim per akun.
+
+## D-20: Audit terhadap soal dan hasilnya
+- Tanggal/jam: 2026-12-05
+- Modul: seluruh repo
+- Metode: (1) cocokkan tiap pilar dan kasus dengan kode, (2) cari jalur kode tanpa test, (3) mutation check: 15 kerusakan sengaja pada SALINAN repo (bukan working tree), lalu lihat apakah ada test yang gagal.
+- Temuan: Tidak ada bug logika di kode yang sudah ada. Gap yang ditemukan: klaim loyalty belum ada (diperbaiki, D-19); karantina, ORDER_EXPIRED, transisi order ilegal lewat HTTP, generate batch dua kali, dan scan serial serentak belum punya test (ditambahkan, 44 test baru); satu mutasi lolos (rumus DOI memakai ATP, bukan on_hand) karena data test tidak punya stok yang direservasi, test pembeda ditambahkan.
+- Hasil: 15 dari 15 mutasi tertangkap setelah perbaikan.
+- Belum tercakup (jujur): Kasus 3 (atribusi leads-to-purchase Indomaret) hanya akan dijawab di PRODUCT_DEFENSE.md sebagai desain, tidak ada kode; endpoint admin tanpa autentikasi; rasio scan-vs-jual per kasir hanya desain.
+
 ## Ditunda (ide bagus tapi di luar scope assignment)
 - Alembic migration untuk perubahan skema di production.
 - Idempotency key: simpan hash body dan tolak jika key sama tapi isi beda.
@@ -169,4 +187,7 @@ Format tiap entri:
 - Turunkan region dari lat/lng di server (geofence), bukan dari klien.
 - Ambang sampel minimum di leakage report (mis. >= 30 unit sebelum persen ditampilkan).
 - Tabel agregat penjualan harian untuk command center (menggantikan query langsung).
-- Endpoint klaim loyalty (hanya status SOLD, 1 serial 1 klaim).
+- Jalur review dan pelepasan untuk klaim yang ditahan (CLAIM_HELD_FOR_REVIEW).
+- Rasio scan-vs-jual per kasir/outlet untuk mendeteksi kasir nakal.
+- Autentikasi untuk endpoint admin dan operator (/admin/*, /scan, /pos/sync).
+- Verifikasi kepemilikan lewat struk/OTP pada klaim loyalty.

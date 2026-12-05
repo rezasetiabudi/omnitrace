@@ -74,3 +74,17 @@ def test_totals_and_distribution_anomalies_included(client: TestClient) -> None:
     assert data["totals_by_sku"][SKU]["on_hand"] == 15
     assert data["distribution_anomalies"]["recent"] == []
     assert data["distribution_anomalies"]["leakage_by_distributor"][0]["leakage_pct"] == 0.0
+
+
+def test_doi_uses_on_hand_not_atp(client: TestClient) -> None:
+    """Reserved stock is still physically on the shelf, so it counts for DOI (D-17)."""
+    loc = add_location_with_stock("Reserved", on_hand=20, sold_last_7d=14)  # 2/day
+    client.post(
+        "/orders", headers={"Idempotency-Key": "k-doi"},
+        json={"channel": "D2C", "items": [{"sku": SKU, "location_id": loc, "qty": 5}]},
+    )  # ATP = 15, on_hand = 20
+
+    row = row_for(client.get("/command-center/stock").json(), loc)
+
+    assert row["atp"] == 15
+    assert row["days_of_inventory"] == 10.0  # 20 / 2, not 15 / 2 = 7.5

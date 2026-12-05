@@ -185,3 +185,73 @@ def test_repeat_scans_flagged(client, batch, distributor_jkt) -> None:
     verdicts = [client.get(f"/verify/{sign(UNIT)}").json()["verdict"] for _ in range(7)]
     assert verdicts[:5] == ["ASLI"] * 5
     assert verdicts[5] == "MENCURIGAKAN"
+
+
+# --- batch generation & concurrency -------------------------------------
+
+def test_generate_twice_is_rejected_without_duplicating(client, batch) -> None:
+    resp = client.post(
+        "/batches/B1/generate",
+        json={"pallets": 1, "cartons_per_pallet": 2, "units_per_carton": 3},
+    )
+    assert resp.status_code == 409
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(SerialUnit)) == 9  # 1 + 2 + 6
+
+
+def test_generate_for_unknown_batch_is_404(client) -> None:
+    resp = client.post(
+        "/batches/NOPE/generate",
+        json={"pallets": 1, "cartons_per_pallet": 1, "units_per_carton": 1},
+    )
+    assert resp.status_code == 404
+
+
+def test_duplicate_batch_is_rejected(client, batch) -> None:
+    resp = client.post("/batches", json={"id": "B1", "sku": "X", "mfg_location": "Y"})
+    assert resp.status_code == 409
+
+
+def test_hierarchy_links_parent_to_child(client, batch) -> None:
+    with SessionLocal() as db:
+        unit = db.get(SerialUnit, UNIT)
+        carton = db.get(SerialUnit, CARTON)
+        assert (unit.level, unit.parent_code) == ("UNIT", CARTON)
+        assert (carton.level, carton.parent_code) == ("CARTON", PALLET)
+        assert db.get(SerialUnit, PALLET).parent_code is None
+
+
+def test_qr_endpoint_returns_verifiable_payload(client, batch) -> None:
+    qr = client.get(f"/serials/{UNIT}/qr").json()["qr"]
+    assert qr == sign(UNIT)
+    assert client.get("/serials/NOPE/qr").status_code == 404
+
+
+def test_concurrent_scans_of_same_serial_only_one_wins(client, batch, distributor_jkt) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    scan(client, UNIT, "IN_WAREHOUSE")
+
+    def go(_: int) -> int:
+        return scan(client, UNIT, "DISTRIBUTED", distributor_id=distributor_jkt).status_code
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        codes = list(pool.map(go, range(10)))
+
+    assert codes.count(200) == 1
+    assert codes.count(409) == 9
+    results = [e.result for e in events(UNIT)]
+    assert results.count("ACCEPTED") == 2  # IN_WAREHOUSE + the one winning DISTRIBUTED
+    assert results.count("REJECTED") == 9  # every loser is audited
+    assert status_of(UNIT) == "DISTRIBUTED"
+
+
+def test_qr_with_tampered_code_is_rejected(client, batch) -> None:
+    other_unit = "B1-P001-C001-U0002"
+    stolen_signature = sign(UNIT).split(".")[1]
+    resp = client.post(
+        "/scan",
+        json={"qr": f"{other_unit}.{stolen_signature}", "source": "WAREHOUSE", "target_status": "IN_WAREHOUSE"},
+    )
+    assert resp.status_code == 400  # a signature is only valid for its own code
+    assert status_of(other_unit) == "PRODUCED"

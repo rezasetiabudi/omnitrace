@@ -203,7 +203,8 @@ class LoyaltyClaim(Base):
     serial_code: Mapped[str] = mapped_column(
         ForeignKey("serial_units.code"), unique=True
     )
-    account_id: Mapped[str] = mapped_column(String(100))
+    account_id: Mapped[str] = mapped_column(String(100), index=True)
+    points: Mapped[int] = mapped_column(Integer)
     claimed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )

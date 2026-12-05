@@ -82,31 +82,48 @@ def scenario_gray_market(ids: dict) -> None:
 
 # --- Scenario 2 -------------------------------------------------------------
 
+def claim(code: str, account: str, **extra) -> httpx.Response:
+    return api.post("/loyalty/claim", json={"qr": sign(code), "account_id": account, **extra})
+
+
 def scenario_scan_fraud() -> None:
-    title("SKENARIO 2: Fraud scan (QR difoto lalu dipindai ulang)")
+    title("SKENARIO 2: Fraud poin loyalty (scan di rak dan QR hasil foto)")
+    shelf_unit, bought_unit, photo_unit = (unit(PALLET_SBY, 1, n) for n in (1, 2, 3))
     surabaya = {"lat": -7.2575, "lng": 112.7521}
     jakarta = {"lat": -6.2088, "lng": 106.8456}
-    code = unit(PALLET_SBY, 1, 1)
-    scan(code, "CASHIER", "SOLD")
     # Coordinates only, no region_code, so this scenario is not counted in
     # the leakage report (that is scenario 1's story).
 
-    step("Pembeli asli memindai QR di Surabaya")
-    show("hasil", verify(code, **surabaya)["verdict"])
+    step("Oknum kasir memindai QR di rak untuk mengumpulkan poin, sebelum ada penjualan")
+    resp = claim(shelf_unit, "cashier-evil")
+    show("hasil klaim", f"{resp.status_code} {resp.json()['error']}")
+    show("alasan", resp.json()["detail"])
 
-    step("Beberapa detik kemudian QR yang sama dipindai dari Jakarta (foto QR dipakai pihak lain)")
-    result = verify(code, **jakarta)
-    show("hasil", result["verdict"])
-    show("alasan", result["reason"])
+    step("Pelanggan asli membeli unit (kasir menjualnya), lalu mengklaim poin")
+    scan(bought_unit, "CASHIER", "SOLD")
+    resp = claim(bought_unit, "customer-1")
+    show("hasil klaim", f"{resp.status_code}, +{resp.json()['points']} poin")
+    again = claim(bought_unit, "customer-1")
+    show("pelanggan yang sama kirim ulang", f"{again.status_code} (poin tidak dibayar 2x)")
+    thief = claim(bought_unit, "thief-9")
+    show("orang lain dengan foto QR", f"{thief.status_code} {thief.json()['error']}")
+    show("saldo customer-1", api.get("/loyalty/accounts/customer-1/points").json()["points"])
+    show("saldo thief-9", api.get("/loyalty/accounts/thief-9/points").json()["points"])
 
-    step("QR yang sama dipindai berulang kali (mengumpulkan poin)")
-    verdicts = [verify(code, **jakarta)["verdict"] for _ in range(6)]
+    step("QR unit lain yang sudah terjual difoto lalu dipindai dari dua kota")
+    scan(photo_unit, "CASHIER", "SOLD")
+    show("scan asli di Surabaya", verify(photo_unit, **surabaya)["verdict"])
+    held = claim(photo_unit, "customer-2", **jakarta)
+    show("klaim dari Jakarta (detik kemudian)", f"{held.status_code} {held.json()['error']}")
+    show("alasan", held.json()["detail"])
+
+    step("QR yang sama dipindai berulang kali")
+    verdicts = [verify(photo_unit, **jakarta)["verdict"] for _ in range(6)]
     show("urutan hasil", ", ".join(verdicts))
 
-    step("Daftar anomali di command center")
+    step("Anomali terlihat di command center")
     for item in api.get("/anomalies").json()[:3]:
         show(item["serial_code"], item["reason"][:60])
-    print("\n    Catatan: aturan klaim poin (hanya status SOLD, 1 serial 1 klaim) belum diimplementasi.")
 
 
 # --- Scenario 3 -------------------------------------------------------------

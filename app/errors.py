@@ -36,3 +36,18 @@ class BadRequest(DomainError):
 class BadSignature(DomainError):
     status_code = 400
     code = "BAD_SIGNATURE"
+
+
+class NotClaimable(DomainError):
+    status_code = 409
+    code = "NOT_CLAIMABLE"
+
+
+class ClaimHeld(DomainError):
+    status_code = 409
+    code = "CLAIM_HELD_FOR_REVIEW"
+
+
+class RateLimited(DomainError):
+    status_code = 429
+    code = "RATE_LIMITED"

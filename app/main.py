@@ -10,6 +10,7 @@ from app import models  # noqa: F401  (registers tables on Base.metadata)
 from app.command_center.router import router as command_center_router
 from app.db import Base, engine, get_db
 from app.errors import DomainError
+from app.loyalty.router import router as loyalty_router
 from app.pos.router import router as pos_router
 from app.serial.router import router as serial_router
 from app.stock.router import router as stock_router
@@ -33,6 +34,7 @@ app.include_router(stock_router)
 app.include_router(serial_router)
 app.include_router(pos_router)
 app.include_router(command_center_router)
+app.include_router(loyalty_router)
 
 
 @app.exception_handler(DomainError)
