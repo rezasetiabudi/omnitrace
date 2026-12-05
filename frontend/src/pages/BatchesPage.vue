@@ -7,9 +7,10 @@ import type { Batch } from "@/api/types";
 import DataTable, { type Column } from "@/components/DataTable.vue";
 import PageLayout from "@/components/PageLayout.vue";
 import PaginationBar from "@/components/PaginationBar.vue";
+import Pill from "@/components/Pill.vue";
 import { useAction } from "@/composables/useAction";
 import { PAGE_SIZE, usePagedList } from "@/composables/usePagedList";
-import { formatDateTime } from "@/utils/format";
+import { formatDateTime, statusTheme } from "@/utils/format";
 
 const list = usePagedList(serialApi.batches, { sku: "" });
 const skus = ref<string[]>([]);
@@ -30,9 +31,9 @@ const columns: Column[] = [
     { key: "actions", label: "", width: "9rem" },
 ];
 
-function countsText(batch: Batch): string {
-    const parts = Object.entries(batch.serial_counts).map(([status, n]) => `${status}: ${n}`);
-    return parts.length ? parts.join(" · ") : "Belum ada serial";
+// Only statuses that have units are shown; five "0" pills would hide the signal.
+function statusCounts(batch: Batch): [string, number][] {
+    return Object.entries(batch.serial_counts).filter(([, n]) => n > 0);
 }
 
 // --- Create batch ---
@@ -86,14 +87,24 @@ async function submitGenerate(): Promise<void> {
 <template>
     <PageLayout title="Batch" subtitle="Batch produksi dan pembuatan serial" :error="list.error.value">
         <template #actions>
-            <Button variant="solid" label="Batch baru" icon-left="lucide-plus" @click="createOpen = true" />
+            <Button theme="blue" variant="solid" label="Batch baru" icon-left="lucide-plus" @click="createOpen = true" />
         </template>
 
         <div class="w-52"><Select v-model="list.filters.sku" :options="skuOptions" label="SKU" /></div>
 
         <DataTable :columns="columns" :rows="list.items.value" :row-key="(b: Batch) => b.id" :loading="list.loading.value">
             <template #cell-produced_at="{ row }">{{ formatDateTime(row.produced_at) }}</template>
-            <template #cell-serial_counts="{ row }">{{ countsText(row) }}</template>
+            <template #cell-serial_counts="{ row }">
+                <div class="flex flex-wrap gap-1.5">
+                    <Pill
+                        v-for="[status, n] in statusCounts(row)"
+                        :key="status"
+                        :label="`${n} ${status.replace('_', ' ').toLowerCase()}`"
+                        :tone="statusTheme(status)"
+                    />
+                    <span v-if="statusCounts(row).length === 0" class="text-ink-gray-5">Belum ada serial</span>
+                </div>
+            </template>
             <template #cell-actions="{ row }">
                 <div class="flex gap-1">
                     <Button size="sm" label="Generate" @click="openGenerate(row)" />
@@ -113,7 +124,7 @@ async function submitGenerate(): Promise<void> {
             </template>
             <template #actions>
                 <Button
-                    variant="solid"
+                    theme="blue" variant="solid"
                     label="Simpan"
                     :loading="creating.loading.value"
                     :disabled="!form.id || !form.sku || !form.mfg_location"
@@ -132,7 +143,7 @@ async function submitGenerate(): Promise<void> {
                 </div>
             </template>
             <template #actions>
-                <Button variant="solid" label="Generate" :loading="generating.loading.value" @click="submitGenerate" />
+                <Button theme="blue" variant="solid" label="Generate" :loading="generating.loading.value" @click="submitGenerate" />
             </template>
         </Dialog>
     </PageLayout>

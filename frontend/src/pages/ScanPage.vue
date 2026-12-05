@@ -64,7 +64,7 @@ async function submit(): Promise<void> {
 
 <template>
     <PageLayout title="Scan" subtitle="Catat perpindahan status serial (gudang, distributor, kasir)">
-        <div class="max-w-xl space-y-3">
+        <div class="card max-w-2xl space-y-4 p-6">
             <FormControl v-model="form.qr" label="QR (kode.tanda-tangan)" placeholder="B-001-P001-C001-U001.ab12..." />
             <div class="grid grid-cols-2 gap-3">
                 <Select v-model="form.source" :options="sourceOptions" label="Sumber scan" />
@@ -77,9 +77,9 @@ async function submit(): Promise<void> {
                 <FormControl v-model="form.lng" type="number" label="Longitude" />
             </div>
             <FormControl v-model="form.actor" label="Aktor (opsional)" />
-            <Button variant="solid" label="Catat scan" :loading="action.loading.value" :disabled="!form.qr" @click="submit" />
+            <Button theme="blue" variant="solid" label="Catat scan" :loading="action.loading.value" :disabled="!form.qr" @click="submit" />
 
-            <div v-if="result" class="rounded-lg border border-outline-gray-1 p-3 text-p-sm">
+            <div v-if="result" class="card flex items-center gap-2 p-4 text-sm">
                 <span class="font-medium">{{ result.code }}</span> ({{ result.level }}) sekarang
                 <StatusBadge :status="result.status" />
             </div>

@@ -1,5 +1,33 @@
 @import "frappe-ui/style.css";
+@import "./theme.css";
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+    body {
+        @apply bg-[#f4f5f8] text-ink-gray-8 antialiased;
+        font-feature-settings: "cv11", "ss01";
+    }
+}
+
+/* Shared building blocks. Defined once here so every page looks the same and
+   a reviewer changes the look in one place, not in 12 templates. */
+@layer components {
+    .card {
+        @apply rounded-6 border border-[#e4e7ec] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.05)];
+    }
+
+    .filter-bar {
+        @apply card flex flex-wrap items-end gap-4 p-4;
+    }
+
+    .section-title {
+        @apply text-base font-semibold tracking-tight text-ink-gray-9;
+    }
+
+    .meta-label {
+        @apply text-xs font-medium uppercase tracking-wide text-ink-gray-5;
+    }
+}

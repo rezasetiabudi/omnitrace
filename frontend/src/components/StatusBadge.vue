@@ -1,10 +1,18 @@
 <script setup lang="ts">
-import { Badge } from "frappe-ui";
+import { computed } from "vue";
 import { statusTheme } from "@/utils/format";
+import Pill from "./Pill.vue";
 
-defineProps<{ status: string }>();
+const props = defineProps<{ status: string }>();
+
+// NEEDS_COMPENSATION -> "Needs compensation": readable, but the raw value
+// stays in the data, so filters and API calls are unaffected.
+const label = computed(() => {
+    const text = props.status.replace(/_/g, " ").toLowerCase();
+    return text.charAt(0).toUpperCase() + text.slice(1);
+});
 </script>
 
 <template>
-    <Badge :label="status" :theme="statusTheme(status)" variant="subtle" />
+    <Pill :label="label" :tone="statusTheme(status)" />
 </template>

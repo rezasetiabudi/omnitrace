@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { Badge, Button, Dialog, FormControl, Select } from "frappe-ui";
+import { Button, Dialog, FormControl, Select } from "frappe-ui";
 import { catalogApi } from "@/api/catalog";
 import { posApi } from "@/api/pos";
 import type { Location, PosTransaction } from "@/api/types";
 import DataTable, { type Column } from "@/components/DataTable.vue";
 import PageLayout from "@/components/PageLayout.vue";
 import PaginationBar from "@/components/PaginationBar.vue";
+import Pill from "@/components/Pill.vue";
 import { useAction } from "@/composables/useAction";
 import { PAGE_SIZE, usePagedList } from "@/composables/usePagedList";
 import { formatDateTime } from "@/utils/format";
@@ -91,10 +92,10 @@ async function submitSync(): Promise<void> {
 <template>
     <PageLayout title="POS" subtitle="Transaksi kasir dari sinkronisasi offline" :error="list.error.value">
         <template #actions>
-            <Button variant="solid" label="Simulasi sync" icon-left="lucide-refresh-cw" @click="openSync" />
+            <Button theme="blue" variant="solid" label="Simulasi sync" icon-left="lucide-refresh-cw" @click="openSync" />
         </template>
 
-        <div class="flex flex-wrap items-end gap-3">
+        <div class="filter-bar">
             <div class="w-56"><Select v-model="list.filters.outlet_id" :options="outletOptions" label="Outlet" /></div>
             <div class="w-44"><Select v-model="list.filters.conflict_flag" :options="conflictOptions" label="Konflik" /></div>
         </div>
@@ -104,7 +105,7 @@ async function submitSync(): Promise<void> {
             <template #cell-occurred_at="{ row }">{{ formatDateTime(row.occurred_at) }}</template>
             <template #cell-synced_at="{ row }">{{ formatDateTime(row.synced_at) }}</template>
             <template #cell-conflict_flag="{ row }">
-                <Badge v-if="row.conflict_flag" label="Konflik" theme="red" :title="row.conflict_note ?? ''" />
+                <Pill v-if="row.conflict_flag" label="Konflik" tone="red" :title="row.conflict_note ?? ''" />
                 <span v-else class="text-ink-gray-4">-</span>
             </template>
         </DataTable>
@@ -125,7 +126,7 @@ async function submitSync(): Promise<void> {
                 </div>
             </template>
             <template #actions>
-                <Button variant="solid" label="Kirim" :loading="syncing.loading.value" :disabled="!canSync" @click="submitSync" />
+                <Button theme="blue" variant="solid" label="Kirim" :loading="syncing.loading.value" :disabled="!canSync" @click="submitSync" />
             </template>
         </Dialog>
     </PageLayout>

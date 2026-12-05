@@ -53,11 +53,11 @@ async function submitClaim(): Promise<void> {
 <template>
     <PageLayout title="Loyalty" subtitle="Poin hanya untuk unit yang sudah terjual" :error="list.error.value">
         <template #actions>
-            <Button variant="solid" label="Klaim poin" icon-left="lucide-gift" @click="claimOpen = true" />
+            <Button theme="blue" variant="solid" label="Klaim poin" icon-left="lucide-gift" @click="claimOpen = true" />
         </template>
 
-        <section class="space-y-2 rounded-lg border border-outline-gray-1 p-4">
-            <h2 class="font-medium">Cek poin akun</h2>
+        <section class="card space-y-3 p-5">
+            <h2 class="section-title">Cek poin akun</h2>
             <div class="flex items-end gap-3">
                 <div class="w-64"><FormControl v-model="lookupId" label="ID akun" /></div>
                 <Button label="Cek" :disabled="!lookupId" @click="lookup" />
@@ -66,7 +66,7 @@ async function submitClaim(): Promise<void> {
             <pre v-if="summary" class="overflow-x-auto rounded bg-surface-gray-2 p-3 text-p-sm">{{ JSON.stringify(summary, null, 2) }}</pre>
         </section>
 
-        <div class="flex flex-wrap items-end gap-3">
+        <div class="filter-bar">
             <div class="w-56"><FormControl v-model="list.filters.account_id" label="Filter akun" /></div>
             <div class="w-64"><FormControl v-model="list.filters.serial_code" label="Filter serial" /></div>
         </div>
@@ -83,7 +83,7 @@ async function submitClaim(): Promise<void> {
                 </div>
             </template>
             <template #actions>
-                <Button variant="solid" label="Klaim" :loading="claiming.loading.value" :disabled="!claim.qr || !claim.account_id" @click="submitClaim" />
+                <Button theme="blue" variant="solid" label="Klaim" :loading="claiming.loading.value" :disabled="!claim.qr || !claim.account_id" @click="submitClaim" />
             </template>
         </Dialog>
     </PageLayout>

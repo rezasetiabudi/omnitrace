@@ -12,7 +12,7 @@ const hasNext = computed(() => offset.value + props.limit < props.total);
 </script>
 
 <template>
-    <div class="flex items-center justify-between py-3 text-p-sm text-ink-gray-6">
+    <div class="flex items-center justify-between px-1 text-sm text-ink-gray-6">
         <span>{{ from }}–{{ to }} dari {{ total }}</span>
         <div class="flex gap-2">
             <Button

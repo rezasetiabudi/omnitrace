@@ -74,20 +74,21 @@ async function copyQr(): Promise<void> {
                 <b>{{ data.serial.code }}</b>
             </section>
 
-            <section class="space-y-2 rounded-lg border border-outline-gray-1 p-4">
-                <h2 class="font-medium">QR bertanda tangan</h2>
+            <section class="card space-y-3 p-5">
+                <h2 class="section-title">QR bertanda tangan</h2>
                 <Button v-if="!qr" label="Tampilkan QR" :loading="qrAction.loading.value" @click="showQr" />
                 <div v-else class="space-y-2">
                     <code class="block break-all rounded bg-surface-gray-2 p-2 text-p-sm">{{ qr }}</code>
                     <div class="flex gap-2">
                         <Button label="Salin" @click="copyQr" />
                         <Button label="Buka halaman verifikasi" :route="`/verify/${qr}`" />
+                        <Button label="Tautan publik" icon-left="lucide-external-link" href="/p/verify" />
                     </div>
                 </div>
             </section>
 
             <section v-if="data.children_count > 0" class="space-y-2">
-                <h2 class="font-medium">
+                <h2 class="section-title">
                     Isi langsung ({{ data.children.length }} dari {{ data.children_count }})
                 </h2>
                 <DataTable
@@ -101,8 +102,8 @@ async function copyQr(): Promise<void> {
                 </DataTable>
             </section>
 
-            <section class="space-y-2">
-                <h2 class="font-medium">Scan terakhir</h2>
+            <section class="space-y-3">
+                <h2 class="section-title">Scan terakhir</h2>
                 <DataTable
                     :columns="scanColumns"
                     :rows="data.recent_scans"

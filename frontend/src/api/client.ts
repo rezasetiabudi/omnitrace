@@ -1,7 +1,7 @@
 // Single place that talks HTTP. Pages never call fetch directly, so the
 // base URL, error shape and query-string rules live in one file.
 
-const BASE_URL: string =
+export const BASE_URL: string =
     import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
 export class ApiError extends Error {

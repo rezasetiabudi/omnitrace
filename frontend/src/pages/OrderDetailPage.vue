@@ -59,6 +59,7 @@ async function doAction(name: OrderAction): Promise<void> {
                 :key="a.action"
                 :label="a.label"
                 :variant="a.variant"
+                :theme="a.variant === 'solid' ? 'blue' : 'gray'"
                 :loading="action.loading.value"
                 @click="doAction(a.action)"
             />

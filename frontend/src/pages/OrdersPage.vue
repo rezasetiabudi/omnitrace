@@ -114,13 +114,13 @@ async function submitCreate(): Promise<void> {
     <PageLayout title="Order" subtitle="Order D2C, marketplace, dan POS" :error="view === 'all' ? list.error.value : compensation.error.value">
         <template #actions>
             <Button label="Expire order basi" :loading="sweep.loading.value" @click="expireStale" />
-            <Button variant="solid" label="Order baru" icon-left="lucide-plus" @click="openCreate" />
+            <Button theme="blue" variant="solid" label="Order baru" icon-left="lucide-plus" @click="openCreate" />
         </template>
 
         <TabButtons v-model="view" :options="viewTabs" />
 
         <template v-if="view === 'all'">
-            <div class="flex flex-wrap items-end gap-3">
+            <div class="filter-bar">
                 <div class="w-52"><Select v-model="list.filters.status" :options="statusOptions" label="Status" /></div>
                 <div class="w-52"><Select v-model="list.filters.channel" :options="channelOptions" label="Channel" /></div>
                 <div class="w-48"><FormControl v-model="list.filters.sku" label="SKU" /></div>
@@ -184,7 +184,7 @@ async function submitCreate(): Promise<void> {
                 </div>
             </template>
             <template #actions>
-                <Button variant="solid" label="Buat order" :loading="creating.loading.value" :disabled="!canCreate" @click="submitCreate" />
+                <Button theme="blue" variant="solid" label="Buat order" :loading="creating.loading.value" :disabled="!canCreate" @click="submitCreate" />
             </template>
         </Dialog>
     </PageLayout>

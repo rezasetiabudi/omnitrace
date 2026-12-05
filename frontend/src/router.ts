@@ -30,9 +30,11 @@ export const router = createRouter({
         { path: "/anomalies", component: () => import("@/pages/AnomaliesPage.vue") },
         { path: "/pos", component: () => import("@/pages/PosPage.vue") },
         { path: "/loyalty", component: () => import("@/pages/LoyaltyPage.vue") },
+        { path: "/verify/:qr?", component: () => import("@/pages/VerifyPage.vue"), props: true },
+        // Standalone full-screen page for consumers: separate URL, no sidebar.
         {
-            path: "/verify/:qr?",
-            component: () => import("@/pages/VerifyPage.vue"),
+            path: "/p/verify/:qr?",
+            component: () => import("@/pages/PublicVerifyPage.vue"),
             props: true,
             meta: { layout: "public" },
         },

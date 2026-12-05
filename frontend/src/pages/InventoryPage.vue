@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { Badge, Button, Dialog, FormControl, Select } from "frappe-ui";
+import { Button, Dialog, FormControl, Select } from "frappe-ui";
 import { catalogApi } from "@/api/catalog";
 import { stockApi } from "@/api/stock";
 import type { InventoryItem, Location, StockBySku } from "@/api/types";
 import DataTable, { type Column } from "@/components/DataTable.vue";
 import PageLayout from "@/components/PageLayout.vue";
 import PaginationBar from "@/components/PaginationBar.vue";
+import Pill from "@/components/Pill.vue";
 import { useAction } from "@/composables/useAction";
 import { PAGE_SIZE, usePagedList } from "@/composables/usePagedList";
 import { errorMessage } from "@/utils/format";
@@ -45,7 +46,7 @@ const columns: Column[] = [
     { key: "quarantine", label: "Karantina", width: "6rem", align: "right" },
     { key: "available", label: "Available", width: "6rem", align: "right" },
     { key: "min_stock", label: "Min", width: "5rem", align: "right" },
-    { key: "actions", label: "", width: "6rem" },
+    { key: "actions", label: "Aksi", width: "13rem" },
 ];
 
 // --- Quarantine dialog: the same form handles "hold" and "release" ---
@@ -93,7 +94,7 @@ async function lookupAtp(): Promise<void> {
 
 <template>
     <PageLayout title="Stok" subtitle="Stok per SKU dan lokasi" :error="list.error.value">
-        <div class="flex flex-wrap items-end gap-3">
+        <div class="filter-bar">
             <div class="w-48"><Select v-model="list.filters.sku" :options="skuOptions" label="SKU" /></div>
             <div class="w-56">
                 <Select v-model="list.filters.location_id" :options="locationOptions" label="Lokasi" />
@@ -111,10 +112,7 @@ async function lookupAtp(): Promise<void> {
                 {{ row.location.name }} <span class="ml-1 text-ink-gray-5">· {{ row.location.region_code }}</span>
             </template>
             <template #cell-available="{ row }">
-                <Badge
-                    :label="String(row.available)"
-                    :theme="row.available < row.min_stock ? 'red' : 'green'"
-                />
+                <Pill :label="String(row.available)" :tone="row.available < row.min_stock ? 'red' : 'green'" />
             </template>
             <template #cell-actions="{ row }">
                 <div class="flex gap-1">
@@ -125,8 +123,8 @@ async function lookupAtp(): Promise<void> {
         </DataTable>
         <PaginationBar v-model:offset="list.offset.value" :total="list.total.value" :limit="PAGE_SIZE" />
 
-        <section class="space-y-2 rounded-lg border border-outline-gray-1 p-4">
-            <h2 class="font-medium">Cek ATP per SKU</h2>
+        <section class="card space-y-3 p-5">
+            <h2 class="section-title">Cek ATP per SKU</h2>
             <div class="flex items-end gap-3">
                 <div class="w-56"><FormControl v-model="atpSku" label="SKU" placeholder="mis. SKU-001" /></div>
                 <Button label="Cek" :disabled="!atpSku" @click="lookupAtp" />
@@ -157,7 +155,7 @@ async function lookupAtp(): Promise<void> {
                 <FormControl v-model="qty" type="number" label="Jumlah" />
             </template>
             <template #actions>
-                <Button variant="solid" label="Simpan" :loading="action.loading.value" :disabled="Number(qty) < 1" @click="submitQuarantine" />
+                <Button theme="blue" variant="solid" label="Simpan" :loading="action.loading.value" :disabled="Number(qty) < 1" @click="submitQuarantine" />
             </template>
         </Dialog>
     </PageLayout>

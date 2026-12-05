@@ -55,7 +55,7 @@ const openSerial = (row: Serial) => router.push(`/serials/${encodeURIComponent(r
 
 <template>
     <PageLayout title="Serial" subtitle="Pallet, karton, dan unit" :error="list.error.value">
-        <div class="flex flex-wrap items-end gap-3">
+        <div class="filter-bar">
             <div class="w-44"><FormControl v-model="list.filters.batch_id" label="Batch" /></div>
             <div class="w-44"><Select v-model="list.filters.status" :options="statusOptions" label="Status" /></div>
             <div class="w-40"><Select v-model="list.filters.level" :options="levelOptions" label="Level" /></div>

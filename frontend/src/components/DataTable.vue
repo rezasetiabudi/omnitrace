@@ -44,13 +44,18 @@ function rowListeners(row: T): Record<string, () => void> {
 </script>
 
 <template>
-    <div class="rounded-lg border border-outline-gray-1 bg-surface-white">
-        <List :columns="gridColumns">
-            <ListHeader>
+    <div class="card overflow-hidden">
+        <!-- Comfortable density: 20px side padding, rows grow with their content
+             (a fixed row height made long names overlap the next row). -->
+        <List :columns="gridColumns" style="--list-row-padding-x: 1.25rem">
+            <ListHeader class="bg-[#f9fafb]">
                 <ListHeaderCell
                     v-for="column in columns"
                     :key="column.key"
-                    :class="column.align === 'right' ? 'justify-end' : ''"
+                    :class="[
+                        'text-xs font-semibold uppercase tracking-wide text-ink-gray-5',
+                        column.align === 'right' ? 'justify-end' : '',
+                    ]"
                 >
                     {{ column.label }}
                 </ListHeaderCell>
@@ -60,7 +65,7 @@ function rowListeners(row: T): Record<string, () => void> {
                     <ListCell
                         v-for="column in columns"
                         :key="column.key"
-                        :class="column.align === 'right' ? 'justify-end' : ''"
+                        :class="['py-3.5 text-sm text-ink-gray-8', column.align === 'right' ? 'justify-end' : '']"
                     >
                         <slot
                             :name="`cell-${column.key}`"
@@ -73,10 +78,10 @@ function rowListeners(row: T): Record<string, () => void> {
                 </ListRow>
             </ListRows>
         </List>
-        <div v-if="loading" class="p-4"><LoadingText /></div>
+        <div v-if="loading" class="border-t border-[#e4e7ec] p-5"><LoadingText /></div>
         <p
             v-else-if="rows.length === 0"
-            class="p-6 text-center text-p-sm text-ink-gray-5"
+            class="border-t border-[#e4e7ec] px-6 py-10 text-center text-sm text-ink-gray-5"
         >
             {{ emptyText ?? "Tidak ada data." }}
         </p>
