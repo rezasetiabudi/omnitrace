@@ -1,0 +1,43 @@
+import { http, type Query } from "./client";
+import type { LoyaltyClaim, Page, PosTransaction } from "./types";
+
+export interface PosSyncBody {
+    outlet_id: number;
+    transactions: {
+        client_txn_id: string;
+        occurred_at: string;
+        items: { sku: string; qty: number; serial_qr?: string | null }[];
+    }[];
+}
+
+export interface ClaimBody {
+    qr: string;
+    account_id: string;
+    lat?: number | null;
+    lng?: number | null;
+    region_code?: string | null;
+}
+
+export const posApi = {
+    transactions: (query: Query) =>
+        http.get<Page<PosTransaction>>("/pos/transactions", query),
+    // The result shape per transaction is defined by the sync service, so it is
+    // kept loose here and only displayed, never branched on.
+    sync: (body: PosSyncBody) =>
+        http.post<{ results: Record<string, unknown>[] }>("/pos/sync", body),
+};
+
+export const loyaltyApi = {
+    claims: (query: Query) => http.get<Page<LoyaltyClaim>>("/loyalty/claims", query),
+    points: (accountId: string) =>
+        http.get<Record<string, unknown>>(
+            `/loyalty/accounts/${encodeURIComponent(accountId)}/points`,
+        ),
+    claim: (body: ClaimBody) =>
+        http.post<{
+            serial_code: string;
+            account_id: string;
+            points: number;
+            already_claimed_by_you: boolean;
+        }>("/loyalty/claim", body),
+};

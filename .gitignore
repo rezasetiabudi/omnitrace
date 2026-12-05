@@ -17,3 +17,7 @@ venv/
 # Dokumen referensi lokal (tidak ikut repo)
 *.pdf
 Playbook*.md
+
+# Frontend
+frontend/node_modules/
+frontend/dist/

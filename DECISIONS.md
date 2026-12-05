@@ -189,6 +189,18 @@ Format tiap entri:
 - Trade-off / risiko: (1) `create_all` tidak menambah index ke tabel yang sudah ada; database lama harus di-reset (demo melakukannya otomatis) atau index dibuat manual. (2) Offset pagination menjadi lambat di halaman sangat dalam dan bisa menggeser baris kalau data baru masuk saat user paging; untuk tabel besar (`scan_events`) perlu keyset pagination. (3) `total` memakai COUNT penuh setiap request; murah di prototipe, mahal di jutaan baris. (4) Endpoint list belum punya autentikasi (sama seperti endpoint lain, lihat Ditunda).
 - Dampak ke metrik bisnis: UI operasional (daftar order, stok rendah, antrean kompensasi, jejak serial) tanpa menyentuh logika bisnis yang sudah teruji.
 
+## D-22: Frontend konsol operasional (Vue 3 + frappe-ui)
+- Tanggal/jam: 2026-12-05
+- Modul: `frontend/` (baru), `CLAUDE.md`, `.gitignore`
+- Masalah: Demo hanya lewat /docs dan scripts/demo.py. Tim operasional terbiasa dengan Frappe Desk dan butuh tampilan yang bisa dibaca dan di-review.
+- Opsi yang dipertimbangkan: (1) Vue 3 + library `frappe-ui` (dipakai di luar Frappe), (2) Vue 3 + shadcn-vue, (3) React/Next, (4) template dashboard jadi.
+- Keputusan: Opsi 1. Bentuknya konsol ala Desk (sidebar + list view + halaman detail), bukan template dashboard penuh chart. Halaman: Command Center, Stok, Order (+detail, kompensasi), Batch, Serial (+detail), Scan, Anomali, POS, Loyalty, dan Verifikasi publik (layout terpisah tanpa sidebar, untuk HP konsumen). Semua endpoint di router tercakup, termasuk aksi tulis.
+- Struktur: `src/api/` hanya bicara HTTP (satu `client.ts`), `src/composables/` memegang state list dan aksi, `src/pages/` hanya menyusun tampilan. Analog repository -> service -> controller di backend. `usePagedList` dan `DataTable` dipakai ulang oleh semua list supaya perilaku pagination/filter seragam.
+- Alasan: Komponen sama dengan yang sudah dikenal (`Sidebar`, `List`, `Dialog`, `FormControl`, `Badge`). `<script setup>` mudah dibaca baris per baris. HTTP memakai `fetch` biasa, bukan `createResource`, karena `createResource` mengharapkan format respons Frappe (`{message: ...}`) yang tidak dipakai FastAPI.
+- Detail yang perlu diketahui reviewer: (1) frappe-ui 1.3.0 butuh Node >= 20.19 (`frontend/.nvmrc`). (2) Plugin Vite frappe-ui dipakai dengan `frappeProxy`, `jinjaBootData`, `buildConfig` dimatikan karena khusus Frappe. (3) Vite 6, bukan 5: `@vitejs/plugin-vue` 6 memakai API Vite 6 walau peer dependency-nya menyebut 5. (4) `npm run typecheck` hanya gagal untuk error di `src/`; frappe-ui 1.3.0 membawa 3 error tipe sendiri (props RouterLink) yang sengaja diabaikan. (5) Tombol aksi order mengikuti `ORDER_TRANSITIONS` di backend, hanya untuk menyembunyikan tombol; validasi tetap di backend. (6) Buat order memakai `crypto.randomUUID()` sebagai Idempotency-Key per submit; sync POS memakai UUID baru sebagai `client_txn_id`.
+- Trade-off / risiko: Tanpa autentikasi (sama seperti API). Tanpa test otomatis di frontend; yang diverifikasi: typecheck, build produksi, semua endpoint dipanggil dari origin UI (CORS + preflight), dan screenshot headless dengan data seed. Alur tulis (dialog) belum diuji klik demi klik.
+- Dampak ke metrik bisnis: Operasional bisa melihat stok rendah, antrean kompensasi, dan anomali distribusi tanpa membuka /docs.
+
 ## Ditunda (ide bagus tapi di luar scope assignment)
 - Alembic migration untuk perubahan skema di production.
 - Idempotency key: simpan hash body dan tolak jika key sama tapi isi beda.
@@ -208,3 +220,4 @@ Format tiap entri:
 - Verifikasi kepemilikan lewat struk/OTP pada klaim loyalty.
 - Keyset pagination untuk `scan_events` dan `pos_transactions` kalau datanya besar.
 - Agregat `total` yang di-cache atau diperkirakan untuk tabel besar.
+- UI: gambar QR (sekarang string bertanda tangan + tombol salin), chart tren, mode gelap, autentikasi/peran, test E2E (Playwright), dan generate tipe TypeScript dari OpenAPI supaya `api/types.ts` tidak ditulis tangan.

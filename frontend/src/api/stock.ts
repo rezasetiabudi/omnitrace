@@ -1,0 +1,36 @@
+import { http, type Query } from "./client";
+import type { InventoryItem, Order, OrderListItem, Page, StockBySku } from "./types";
+
+export interface QuarantineBody {
+    sku: string;
+    location_id: number;
+    qty: number;
+}
+
+export interface CreateOrderBody {
+    channel: "D2C" | "MARKETPLACE" | "POS";
+    items: { sku: string; location_id: number; qty: number }[];
+}
+
+export type OrderAction = "pay" | "allocate" | "fulfill" | "cancel";
+
+export const stockApi = {
+    inventory: (query: Query) => http.get<Page<InventoryItem>>("/inventory", query),
+    stockBySku: (sku: string) =>
+        http.get<StockBySku>(`/stock/${encodeURIComponent(sku)}`),
+    quarantine: (body: QuarantineBody) => http.post("/admin/quarantine", body),
+    releaseQuarantine: (body: QuarantineBody) =>
+        http.post("/admin/release-quarantine", body),
+
+    orders: (query: Query) => http.get<Page<OrderListItem>>("/orders", query),
+    order: (id: number) => http.get<Order>(`/orders/${id}`),
+    // The Idempotency-Key is required by the backend: the same key sent twice
+    // returns the same order instead of reserving stock again.
+    createOrder: (body: CreateOrderBody, idempotencyKey: string) =>
+        http.post<Order>("/orders", body, { "Idempotency-Key": idempotencyKey }),
+    orderAction: (id: number, action: OrderAction) =>
+        http.post<Order>(`/orders/${id}/${action}`),
+    needsCompensation: () => http.get<Order[]>("/admin/orders/needs-compensation"),
+    expireStaleOrders: () =>
+        http.post<{ expired: number }>("/admin/expire-stale-orders"),
+};

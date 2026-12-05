@@ -1,0 +1,90 @@
+<script setup lang="ts">
+import { ref } from "vue";
+import { Button, Dialog, FormControl } from "frappe-ui";
+import { loyaltyApi } from "@/api/pos";
+import type { LoyaltyClaim } from "@/api/types";
+import DataTable, { type Column } from "@/components/DataTable.vue";
+import PageLayout from "@/components/PageLayout.vue";
+import PaginationBar from "@/components/PaginationBar.vue";
+import { useAction } from "@/composables/useAction";
+import { PAGE_SIZE, usePagedList } from "@/composables/usePagedList";
+import { errorMessage, formatDateTime } from "@/utils/format";
+
+const list = usePagedList(loyaltyApi.claims, { account_id: "", serial_code: "" });
+
+const columns: Column[] = [
+    { key: "claimed_at", label: "Waktu klaim", width: "12rem" },
+    { key: "account_id", label: "Akun" },
+    { key: "serial_code", label: "Serial" },
+    { key: "points", label: "Poin", width: "6rem", align: "right" },
+];
+
+// --- Points lookup ---
+const lookupId = ref("");
+const summary = ref<Record<string, unknown> | null>(null);
+const lookupError = ref("");
+async function lookup(): Promise<void> {
+    lookupError.value = "";
+    summary.value = null;
+    try {
+        summary.value = await loyaltyApi.points(lookupId.value);
+    } catch (e) {
+        lookupError.value = errorMessage(e);
+    }
+}
+
+// --- Claim dialog ---
+const claimOpen = ref(false);
+const claim = ref({ qr: "", account_id: "" });
+const claiming = useAction();
+async function submitClaim(): Promise<void> {
+    const ok = await claiming.run(
+        () => loyaltyApi.claim({ qr: claim.value.qr.trim(), account_id: claim.value.account_id.trim() }),
+        (r) => (r.already_claimed_by_you ? "Sudah pernah diklaim akun ini" : `${r.points} poin ditambahkan`),
+    );
+    if (ok) {
+        claimOpen.value = false;
+        claim.value = { qr: "", account_id: "" };
+        await list.reload();
+    }
+}
+</script>
+
+<template>
+    <PageLayout title="Loyalty" subtitle="Poin hanya untuk unit yang sudah terjual" :error="list.error.value">
+        <template #actions>
+            <Button variant="solid" label="Klaim poin" icon-left="lucide-gift" @click="claimOpen = true" />
+        </template>
+
+        <section class="space-y-2 rounded-lg border border-outline-gray-1 p-4">
+            <h2 class="font-medium">Cek poin akun</h2>
+            <div class="flex items-end gap-3">
+                <div class="w-64"><FormControl v-model="lookupId" label="ID akun" /></div>
+                <Button label="Cek" :disabled="!lookupId" @click="lookup" />
+            </div>
+            <p v-if="lookupError" class="text-p-sm text-ink-red-4">{{ lookupError }}</p>
+            <pre v-if="summary" class="overflow-x-auto rounded bg-surface-gray-2 p-3 text-p-sm">{{ JSON.stringify(summary, null, 2) }}</pre>
+        </section>
+
+        <div class="flex flex-wrap items-end gap-3">
+            <div class="w-56"><FormControl v-model="list.filters.account_id" label="Filter akun" /></div>
+            <div class="w-64"><FormControl v-model="list.filters.serial_code" label="Filter serial" /></div>
+        </div>
+        <DataTable :columns="columns" :rows="list.items.value" :row-key="(c: LoyaltyClaim) => c.id" :loading="list.loading.value">
+            <template #cell-claimed_at="{ row }">{{ formatDateTime(row.claimed_at) }}</template>
+        </DataTable>
+        <PaginationBar v-model:offset="list.offset.value" :total="list.total.value" :limit="PAGE_SIZE" />
+
+        <Dialog v-model="claimOpen" title="Klaim poin" size="sm">
+            <template #default>
+                <div class="space-y-3">
+                    <FormControl v-model="claim.qr" label="QR serial" />
+                    <FormControl v-model="claim.account_id" label="ID akun" />
+                </div>
+            </template>
+            <template #actions>
+                <Button variant="solid" label="Klaim" :loading="claiming.loading.value" :disabled="!claim.qr || !claim.account_id" @click="submitClaim" />
+            </template>
+        </Dialog>
+    </PageLayout>
+</template>

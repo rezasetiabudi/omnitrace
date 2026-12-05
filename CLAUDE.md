@@ -1,5 +1,5 @@
 # Aturan project
-- Stack: Python 3.11, FastAPI, SQLAlchemy 2.x, PostgreSQL 16, pytest. Tanpa frontend; demo lewat /docs dan scripts/demo.py.
+- Stack: Python 3.11, FastAPI, SQLAlchemy 2.x, PostgreSQL 16, pytest. Frontend di `frontend/` (Vue 3 + frappe-ui, Node 20, lihat D-22); demo juga lewat /docs dan scripts/demo.py.
 - Prioritas: kejelasan > kepintaran. Fungsi kecil, nama deskriptif, tanpa abstraksi prematur.
 - Komentar jelasin KENAPA sebuah keputusan diambil, bukan apa yang dilakukan baris itu.
 - Setiap selesai modul: (1) jalankan semua test, (2) tambah entri ke DECISIONS.md, (3) commit dengan pesan jelas, (4) ringkas apa yang berubah dalam 5 baris dan tulis hal yang mungkin ditanyakan reviewer.
